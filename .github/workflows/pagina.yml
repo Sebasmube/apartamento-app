@@ -1,6 +1,6 @@
 name: Publicar app para iPhone
 on:
-  push: { branches: [main], paths: ['app/**', '.github/workflows/pagina.yml'] }
+  push: { branches: [main], paths: ['app/**', 'scripts/version.mjs', 'package.json', '.github/workflows/pagina.yml'] }
   workflow_run: { workflows: [Actualizar UVR], types: [completed] }
   workflow_dispatch:
 permissions: { contents: read, pages: write, id-token: write }
@@ -12,6 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: main }
+      - run: node scripts/version.mjs
       - uses: actions/upload-pages-artifact@v3
         with: { path: app }
       - id: p

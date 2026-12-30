@@ -1,15 +1,16 @@
 {
   "name": "mi-apartamento",
   "productName": "Mi Apartamento",
-  "version": "1.2.0",
+  "version": "1.3.0",
+  "programaMinimo": "1.3.0",
   "description": "Control de pagos de un crédito de vivienda del FNA en UVR",
   "author": "Mi Apartamento",
   "private": true,
   "main": "desktop/main.js",
   "scripts": {
-    "prueba": "node test/motor.mjs",
+    "prueba": "node test/motor.mjs && node test/parches.cjs",
     "app": "electron .",
-    "instalador": "electron-builder --win nsis --x64 --publish never"
+    "instalador": "node scripts/version.mjs && electron-builder --win nsis --x64 --publish never"
   },
   "build": {
     "appId": "co.miapartamento.app",

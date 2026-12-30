@@ -69,7 +69,7 @@ async function actualizar() {
   marcar('Actualizando…'); let u = false, err;
   try { u = await traerUVR(); } catch { /* sin internet se usa el último valor */ }
   if (nube) try { S = await N.traer(nube, S); } catch (e) { err = e; }
-  await persistir(); if (!err) await copiaEnCarpeta(); navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {});
+  await persistir(); if (!err) await copiaEnCarpeta(); buscarParche().catch(() => {}); navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {});
   marcar(); pintar(); if (err) throw err;
   avisar(u ? 'Todo al día' : 'Actualizado. No se pudo consultar la UVR; se usa el último valor.');
 }
@@ -82,6 +82,15 @@ async function pedirCarpeta(cambiar) {
   if (!PC || (local.carpeta && !cambiar)) return true;
   const c = await PC.elegirCarpeta(); if (!c) { if (!local.carpeta) avisar('Sin carpeta: las facturas quedan solo dentro de la app.'); return false; }
   local.carpeta = c; await guardarLocal(); return true;
+}
+
+// ---------- parches de Windows ----------
+let parche = null;
+async function buscarParche(avisa) {
+  if (!PC?.buscarParche) return; const r = await PC.buscarParche(); parche = r.estado === 'aldia' ? null : r;
+  $('#parche').innerHTML = !parche ? '' : parche.estado === 'lista' ? `<span>Nueva versión ${esc(parche.version)} lista.</span><button class="btn primario" id="ap">Aplicar ahora</button>` : `<span>La versión ${esc(parche.version)} cambia el programa y necesita un instalador nuevo.</span>`;
+  $('#parche').hidden = !parche; if ($('#ap')) $('#ap').onclick = async () => { await persistir(); await PC.aplicarParche(); };
+  if (avisa) avisar(parche ? 'Hay una versión nueva' : 'Ya tienes la última versión');
 }
 
 // ---------- hoja modal ----------
@@ -210,6 +219,11 @@ const VISTAS = {
 const botonCargar = t => `<label class="btn primario">${t}<input type="file" class="cargar" accept="application/pdf,image/*" multiple hidden></label>`;
 const sinDatos = () => `<div class="carta vacio"><h2>Carga tus documentos del FNA</h2><p>Con el extracto y el reporte de estado de cuenta en PDF lleno los pagos, el saldo y tu plan.</p><p style="margin-top:16px">${botonCargar('Elegir PDF')}</p></div>`;
 
+function tarjetaTasa(v) {
+  const h = hoy(), f = `${+h.slice(0, 4) + 1}${h.slice(4) === '-02-29' ? '-02-28' : h.slice(4)}`, inf = M.uvr(f, S.uvr, S.config.inf).valor / v.uvrHoy - 1, mes = M.tasaMensual(v.ea), d = (t, x) => `<div class="dato"><small>${t}</small><b class="num">${x}</b></div>`;
+  return `<section class="carta"><h2>Tu tasa de interés</h2><div class="datos">${d('Tasa anual, además de la UVR', `${dec(v.ea)} % E.A.`)}${d('Equivale cada mes a', `${dec(mes * 100, 3)} %`)}${d('Costo anual en pesos, estimado', `${dec(((1 + v.ea / 100) * (1 + inf) - 1) * 100)} %`)}${d('Tasa si pagas tarde (mora)', `${dec(S.credito.eaMora)} % E.A.`)}</div>
+    <p class="nota">E.A. significa efectivo anual. La tasa se cobra sobre lo que debes en UVR, y la UVR sube con la inflación. El costo en pesos suma las dos cosas, con una inflación esperada de ${dec(inf * 100)} % para los próximos 12 meses.</p></section>`;
+}
 // Explica, con los datos del usuario, por qué al comienzo se paga más interés que capital.
 function explicacion(v, r) {
   const f = D.vivos(S.pagos).filter(p => p.interes > 0).sort((a, b) => a.fecha < b.fecha ? -1 : 1); if (!f.length || !r.capital) return '';
@@ -274,7 +288,7 @@ const P = {
     <section class="carta c5"><h2>Próxima cuota y UVR</h2><div class="datos"><div class="dato"><small>${cap(D.mesLargo(sig))}${cs.estimada ? ', estimada' : ''}</small><b class="num">${pesos(cs.subtotal)}</b></div><div class="dato"><small>UVR hoy</small><b class="num">$${dec(v.uvrHoy, 4)}</b></div>
       <div class="dato"><small>UVR al ${fecha(cs.vence)}${M.uvr(cs.vence, S.uvr, S.config.inf).estimado ? ', estimada' : ''}</small><b class="num">$${dec(M.uvr(cs.vence, S.uvr, S.config.inf).valor, 4)}</b></div><div class="dato"><small>Anticipos que sobran para ${D.mesLargo(M.sumarMes(S.credito.periodo, 1)).split(' ')[0]}</small><b class="num">${pesos(S.credito.aFavor)}</b></div></div><p style="margin-top:14px">${botonCargar('Agregar factura')}</p></section>
     <section class="carta c6"><h2>Cuánto del apartamento ya es tuyo</h2>${dona([{ n: 'Cuota inicial', v: ini, c: 's1' }, { n: 'Capital pagado', v: r.capitalPagado, c: 's3' }, { n: 'Por pagar', v: debe, c: 'resto' }], `${dec((ini + r.capitalPagado) / total * 100, 1)} %`, 'ya es tuyo', 'Avance')}<p class="nota">Sobre el precio de compra. Hoy debes ${pesos(v.saldo * v.uvrHoy)} de capital, porque la UVR sube con la inflación.</p></section>
-    <section class="carta c6"><h2>En qué se han ido tus pagos</h2>${dona([{ n: 'Capital', v: r.capital, c: 's1' }, { n: 'Intereses', v: r.interes, c: 's2' }, { n: 'Seguros', v: r.seguros, c: 's3' }, { n: 'Anticipos guardados', v: r.anticipos, c: 's4' }, ...(r.porConfirmar ? [{ n: 'Por confirmar con el FNA', v: r.porConfirmar, c: 'resto' }] : [])], corto(r.puesto), 'has puesto', 'Pagos')}<p class="nota">Las partes suman un poco más que lo que pusiste porque los anticipos crecen con la UVR.</p></section>${explicacion(v, r)}</div>`;
+    <section class="carta c6"><h2>En qué se han ido tus pagos</h2>${dona([{ n: 'Capital', v: r.capital, c: 's1' }, { n: 'Intereses', v: r.interes, c: 's2' }, { n: 'Seguros', v: r.seguros, c: 's3' }, { n: 'Anticipos guardados', v: r.anticipos, c: 's4' }, ...(r.porConfirmar ? [{ n: 'Por confirmar con el FNA', v: r.porConfirmar, c: 'resto' }] : [])], corto(r.puesto), 'has puesto', 'Pagos')}<p class="nota">Las partes suman un poco más que lo que pusiste porque los anticipos crecen con la UVR.</p></section>${tarjetaTasa(v)}${explicacion(v, r)}</div>`;
   },
   pagos() {
     const seg = `<div class="seg" style="margin-bottom:14px">${[['tabla', 'Tabla de pagos'], ['cuotas', 'Cuotas'], ['facturas', 'Facturas']].map(([k, t]) => `<button data-seg="${k}" aria-pressed="${ui.pagos === k}">${t}</button>`).join('')}</div>`;
@@ -327,7 +341,7 @@ const P = {
     <section class="carta c6"><h2>Carpeta de facturas</h2>${PC ? `<p style="overflow-wrap:anywhere">${local.carpeta ? esc(local.carpeta) : 'Te la pediré una sola vez, al guardar la primera factura.'}</p><div class="fila">${local.carpeta ? '<button class="btn" id="abrirc">Abrir carpeta</button>' : ''}<button class="btn" id="carpeta">${local.carpeta ? 'Cambiar' : 'Elegir carpeta'}</button></div>` : '<p>El iPhone no deja que una app web escriba sola en una carpeta. Aquí las facturas quedan dentro de la app, ordenadas por año y mes, y la app de Windows las guarda en tu carpeta.</p>'}</section>
     <section class="carta c6"><h2>Mis datos</h2>${campoPesos('precio', 'Precio del apartamento', c.precio, 'Ej.: 200.000.000')}${campoPesos('inicial', 'Cuota inicial', c.inicial, 'Ej.: 20.000.000')}${campoPesos('ingresos', 'Salario mensual', c.ingresos, 'Ej.: 3.000.000')}${campoPesos('cesantias', 'Abono anual con cesantías (si lo dejas vacío, uso un salario)', c.cesantias)}<button class="btn primario" id="gd">Aplicar</button></section>
     <section class="carta c6"><h2>Inflación esperada</h2><p class="nota">Sirve para estimar la UVR futura. Los valores iniciales vienen de la encuesta de expectativas del Banco de la República de diciembre de 2026; el de largo plazo es un supuesto.</p>${Object.entries(c.inf.anios).map(([a, x]) => campo('i' + a, `${a} (%)`, String(x).replace('.', ','), 'inputmode="decimal"')).join('')}${campo('ilp', 'Después (%)', String(c.inf.largoPlazo).replace('.', ','), 'inputmode="decimal"')}<button class="btn primario" id="gi">Aplicar</button></section>
-    <section class="carta"><h2>Copia de seguridad</h2><div class="fila"><button class="btn" id="exportar">Descargar copia</button><label class="btn">Cargar copia<input type="file" id="importar" accept="application/json,.json" hidden></label><button class="btn" id="borrarTodo">Borrar de este equipo</button></div><p class="nota">Versión ${VERSION}</p></section></div>`;
+    <section class="carta"><h2>Copia de seguridad</h2><div class="fila"><button class="btn" id="exportar">Descargar copia</button><label class="btn">Cargar copia<input type="file" id="importar" accept="application/json,.json" hidden></label><button class="btn" id="borrarTodo">Borrar de este equipo</button></div><p class="nota">Versión ${VERSION}</p>${PC?.buscarParche ? '<button class="btn" id="bparche">Buscar actualizaciones</button><p class="nota">La app busca versiones nuevas al abrir y descarga solo lo que cambió.</p>' : ''}</section></div>`;
   },
 };
 
@@ -362,7 +376,7 @@ function enlazar() {
   on('#gd', () => { config({ precio: aNum($('#precio').value), inicial: aNum($('#inicial').value), ingresos: aNum($('#ingresos').value), cesantias: aNum($('#cesantias').value) }); avisar('Datos aplicados'); });
   on('#gi', () => { const n = id => Math.max(-5, Math.min(40, parseFloat($(id).value.replace(',', '.')) || 0)); config({ inf: { anios: Object.fromEntries(Object.keys(S.config.inf.anios).map(a => [a, n('#i' + a)])), largoPlazo: n('#ilp') } }); avisar('Inflación aplicada'); });
   on('#avisos', e => { local.avisos = e.target.checked; guardarLocal(); pintar(); }, 'onchange'); on('#probar', () => PC.probarAviso()); on('#carpeta', async () => { if (await pedirCarpeta(true)) { await copiaEnCarpeta(); pintar(); } }); on('#abrirc', () => PC.abrirCarpeta(''));
-  on('#conectar', hojaConectar); on('#vincular', hojaVincular); on('#desconectar', async () => { nube = null; await ponerNube(null); pintar(); avisar('Este equipo quedó desconectado. Tus datos siguen aquí.'); });
+  on('#bparche', e => ocupado(e.currentTarget, () => buscarParche(true))); on('#conectar', hojaConectar); on('#vincular', hojaVincular); on('#desconectar', async () => { nube = null; await ponerNube(null); pintar(); avisar('Este equipo quedó desconectado. Tus datos siguen aquí.'); });
   on('#exportar', exportar); on('#importar', e => importar(e.target.files[0]), 'onchange');
   on('#borrarTodo', () => hoja(`<h2>¿Borrar los datos de este equipo?</h2><p>${nube ? 'Lo que ya guardaste sigue en tu repositorio privado.' : 'No hay conexión activa: si no descargaste una copia, se pierden.'}</p>${pie('Borrar')}`, d => $('#si', d).onclick = async () => { await ponerNube(null); await A.borrarTodo(); location.reload(); }));
 }
@@ -432,5 +446,6 @@ function bienvenida() {
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change', pintar); let w = innerWidth; addEventListener('resize', () => { if (innerWidth !== w) { w = innerWidth; if ($('#graf')) lineas($('#graf'), ui.series, ui.etiqueta); } });
   addEventListener('beforeunload', () => persistir()); marcar(); pintar(); navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator && !PC) navigator.serviceWorker.register('sw.js').catch(() => {});
+  PC?.abrioBien?.(); buscarParche().catch(() => {}); setInterval(() => buscarParche().catch(() => {}), 6 * 36e5);
   if (!local.inicio) bienvenida(); traerUVR().then(ok => ok && (persistir(), !$('#hoja').open && pintar())).catch(() => {});
 })();

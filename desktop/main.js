@@ -1,8 +1,9 @@
 const { app, BrowserWindow, protocol, net, ipcMain, dialog, shell, safeStorage, Tray, Menu, Notification, nativeImage } = require('electron');
 const path = require('path'), fs = require('fs'), fsp = fs.promises, { pathToFileURL } = require('url');
-const RAIZ = path.join(__dirname, '..', 'app'), ICONO = path.join(__dirname, 'icon.ico'), SUB = 'Apartamento FNA';
+const INCLUIDA = path.join(__dirname, '..', 'app'), crearParches = require('./parches'), ICONO = path.join(__dirname, 'icon.ico'), SUB = 'Apartamento FNA';
 app.setAppUserModelId('co.miapartamento.app');
 protocol.registerSchemesAsPrivileged([{ scheme: 'apto', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+let parches; const raiz = () => parches ? parches.raiz() : INCLUIDA;
 let ventana, bandeja, saliendo = false;
 const archivo = n => path.join(app.getPath('userData'), n);
 const leer = (n, d) => { try { return JSON.parse(fs.readFileSync(archivo(n), 'utf8')); } catch { return d; } };
@@ -25,7 +26,7 @@ function crear(oculta) {
   ventana.on('close', e => { if (!saliendo && leer('avisos.json', {}).activo) { e.preventDefault(); ventana.hide(); } });
   ventana.on('closed', () => { ventana = null; });
 }
-function notificar(titulo, body) { const n = new Notification({ title: titulo, body, icon: path.join(RAIZ, 'icons', '192.png') }); n.on('click', mostrar); n.show(); }
+function notificar(titulo, body) { const n = new Notification({ title: titulo, body, icon: path.join(INCLUIDA, 'icons', '192.png') }); n.on('click', mostrar); n.show(); }
 const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 function revisar() {
   const a = leer('avisos.json', {}); if (!a.activo || !a.pendiente?.length) return;
@@ -43,7 +44,11 @@ function autoprueba(destino) {
   setTimeout(() => fin({ ok: false, error: 'tiempo agotado' }), 45e3);
   ventana.webContents.once('did-finish-load', () => setTimeout(async () => {
     try { const r = await ventana.webContents.executeJavaScript(`(async()=>{const e=window.equipo;await e.secreto('x1');const c=await e.secreto()==='x1';await e.secreto('');return{titulo:document.querySelector('#hoja h2')?.textContent,botones:document.querySelectorAll('#nav button').length,cifra:c}})()`);
-      fin({ ok: r.botones === 5 && r.cifra && !!r.titulo, ...r }); } catch (e) { fin({ ok: false, error: String(e) }); }
+      
+      const version = () => ventana.webContents.executeJavaScript(`import('./js/config.js').then(m=>m.VERSION)`); r.version = await version();
+      try { r.parche = await parches.buscar(); } catch (e) { r.parche = { error: String(e) }; }
+      if (r.parche.estado === 'lista') { const cargo = new Promise(ok => ventana.webContents.once('did-finish-load', ok)); await ventana.webContents.executeJavaScript('window.equipo.aplicarParche()'); await cargo; await new Promise(ok => setTimeout(ok, 2000)); r.versionNueva = await version(); r.botonesNueva = await ventana.webContents.executeJavaScript(`document.querySelectorAll('#nav button').length`); }
+      fin({ ok: r.botones === 5 && r.cifra && !!r.titulo && !r.parche.error && (!r.versionNueva || (r.versionNueva === r.parche.version && r.botonesNueva === 5)), ...r }); } catch (e) { fin({ ok: false, error: String(e) }); }
   }, 2500));
 }
 
@@ -53,8 +58,9 @@ else {
   app.on('before-quit', () => { saliendo = true; });
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(() => {
+    parches = crearParches({ origen: 'https://sebasmube.github.io/apartamento-app/', carpeta: archivo('parches'), incluida: INCLUIDA, programa: app.getVersion(), traer: u => net.fetch(u, { cache: 'no-store' }) });
     protocol.handle('apto', async q => {
-      const r = path.resolve(RAIZ, '.' + decodeURIComponent(new URL(q.url).pathname));
+      const RAIZ = raiz(), r = path.resolve(RAIZ, '.' + decodeURIComponent(new URL(q.url).pathname));
       if (!r.startsWith(RAIZ + path.sep)) return new Response('', { status: 403 });
       const res = await net.fetch(pathToFileURL(r).href), tipo = { '.mjs': 'text/javascript', '.js': 'text/javascript' }[path.extname(r)];
       return tipo ? new Response(res.body, { headers: { 'content-type': tipo } }) : res;
@@ -69,6 +75,9 @@ else {
     h('secreto', v => { const f = archivo('conexion.bin'); if (v === undefined) return fs.existsSync(f) ? safeStorage.decryptString(fs.readFileSync(f)) : '';
       if (!v) return fs.rmSync(f, { force: true }); if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows no permite cifrar la clave en este equipo.'); fs.writeFileSync(f, safeStorage.encryptString(v)); });
     h('recordar', a => { poner('avisos.json', a); if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!a.activo, args: ['--oculta'] }); });
+    h('buscarParche', () => parches.buscar());
+    h('aplicarParche', async () => { if (!parches.aplicar()) return false; await ventana.webContents.session.clearCache(); setImmediate(() => ventana.webContents.reloadIgnoringCache()); return true; });
+    h('abrioBien', () => parches.abrioBien());
     h('probar', () => notificar('Paga la cuota del apartamento', 'Así se verá la alerta los días 18 y 10.'));
     bandeja = new Tray(nativeImage.createFromPath(ICONO)); bandeja.setToolTip('Mi Apartamento'); bandeja.on('click', mostrar);
     bandeja.setContextMenu(Menu.buildFromTemplate([{ label: 'Abrir', click: mostrar }, { label: 'Salir', click: () => { saliendo = true; app.quit(); } }]));

@@ -3,3 +3,4 @@ dist/
 *.pdf
 copia-*.json
 test/privado/
+app/version.json
