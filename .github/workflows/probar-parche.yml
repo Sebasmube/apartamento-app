@@ -1,0 +1,22 @@
+name: Probar parche en Windows
+on:
+  workflow_dispatch:
+    inputs:
+      instalador: { description: 'Número de la ejecución que creó el instalador', required: true }
+permissions: { contents: read, actions: read }
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: instalador, path: dist, run-id: '${{ inputs.instalador }}', github-token: '${{ github.token }}' }
+      - shell: pwsh
+        run: |
+          Start-Process (Get-ChildItem dist/Instalar-*.exe | Select-Object -First 1).FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'Mi Apartamento.exe' | Select-Object -First 1
+          foreach ($n in 1, 2) {
+            $env:APTO_PRUEBA = "$env:RUNNER_TEMP/prueba$n.json"
+            Start-Process $exe.FullName -Wait
+            Get-Content $env:APTO_PRUEBA
+            if (-not (Get-Content $env:APTO_PRUEBA | ConvertFrom-Json).ok) { throw 'El parche no funcionó' }
+          }

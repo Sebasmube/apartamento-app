@@ -26,6 +26,7 @@ export const GRUPOS = [
   ['Abono a capital financiado', 'E', 'La parte de la cuota que de verdad baja tu deuda.', 'capital'],
   ['Abono a interés / Interés corriente', 'ER', 'Lo que cobra el FNA por prestarte el dinero. Se calcula sobre lo que aún debes: si bajas el capital, baja el interés de todos los meses siguientes.', 'interes'],
   ['Interés corriente E.A.', 'ER', 'Tasa efectiva anual del crédito. En un crédito en UVR se suma a la inflación.', 'ea'],
+  ['Tasa más UVR', '', 'Tu tasa se cobra además de lo que sube la UVR. Para compararla con un crédito en pesos hay que sumar la inflación: mira el costo estimado en Inicio, en Tu tasa de interés.', 'ea'],
   ['Interés de mora', 'ER', 'Recargo por pagar tarde. Se cobra con una tasa más alta.', 'eaMora'],
   ['Subtotal cuota / Valor cuota', 'ER', 'Capital más intereses, sin seguros.', 'cuota'],
   ['Subtotal a pagar', 'E', 'Cuota más seguros y otros cargos, antes de descontar anticipos y subsidios.', 'subtotal'],
