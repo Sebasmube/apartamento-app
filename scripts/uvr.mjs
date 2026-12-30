@@ -11,7 +11,7 @@ const recorrer = n => {
   else if (n && typeof n === 'object') { const v = Object.values(n), f = v.map(dia).find(Boolean), x = Number(n.valor ?? n.value); if (f && x > 100 && x < 5000) valores[f] = x; v.forEach(recorrer); }
 };
 for (const id of [850, 100005]) {
-  const r = await fetch(`${BASE}consultaInformacionSerieXTipoDato?idSerie=${id}&tipoDato=0&cantDatos=120`, { headers: { Accept: 'application/json', Origin: 'https://suameca.banrep.gov.co', Referer: 'https://suameca.banrep.gov.co/' }, signal: AbortSignal.timeout(30e3) }).catch(e => ({ ok: false, status: e.message }));
+  const r = await fetch(`${BASE}consultaInformacionSerieXTipoDato?idSerie=${id}&tipoDato=0&cantDatos=120`, { headers: { Accept: 'application/json', Origin: 'https://suameca.banrep.gov.co', Referer: 'https://suameca.banrep.gov.co/' }, signal: AbortSignal.timeout(30e3) }).catch(e => ({ ok: false, status: `${e.message} ${e.cause?.code || ''} ${e.cause?.message || ''}` }));
   const t = r.ok ? await r.text() : ''; console.log('serie', id, r.status, t.slice(0, 300)); let j; try { j = JSON.parse(t); } catch { continue; }
   // Se acepta la serie solo si coincide con los valores oficiales ya conocidos.
   const sirve = [0, -5 * 36e5, 5 * 36e5].some(d => {
