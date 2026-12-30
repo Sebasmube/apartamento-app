@@ -8,3 +8,8 @@ const s = M.simular({ ...p, modo: 'plazo' }); c(s.meses === 300 && s.filas.at(-1
 const x = M.extraParaPlazo(p, 120); c(M.simular({ ...p, extra: x, modo: 'plazo' }).meses === 120 && M.simular({ ...p, extra: x - 5000, modo: 'plazo' }).meses > 120, 'abono mínimo para 10 años');
 const a = M.simular({ ...p, extra: 3e5, modo: 'plazo' }), b = M.simular({ ...p, extra: 3e5, modo: 'cuota' });
 c(a.interesesHoy < b.interesesHoy && b.interesesHoy < s.interesesHoy && a.meses < b.meses, 'reducir plazo ahorra más que reducir cuota');
+const q = { saldo: 400000, ea: 7, n: 120, inicio: '2027-01', uvrHoy: 422.5, anclas: { '2027-01-15': 423 }, inf: { anios: {}, largoPlazo: 5 } }, eq = M.inflacionEquilibrio(7, 12);
+c(cerca((1.07 * (1 + eq / 100) - 1) * 100, 12, 1e-9), 'inflación de equilibrio');
+const baja = M.compararPesos({ ...q, eaPesos: 14 }), alta = M.compararPesos({ ...q, eaPesos: 14, inf: { anios: {}, largoPlazo: 10 } });
+c(baja.ahorroHoy > 0 && alta.ahorroHoy < 0 && baja.antes > 0 && alta.antes === 0, 'UVR gana con inflación baja y pesos con inflación alta');
+c(cerca(baja.pesos.total, baja.cuotaPesos * 120, 1) && cerca(M.compararPesos({ ...q, eaPesos: 14, costo: 1e6 }).pesos.total - baja.pesos.total, 1e6, 1), 'totales y costos del cambio');

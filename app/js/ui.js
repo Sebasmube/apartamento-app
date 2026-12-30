@@ -20,7 +20,7 @@ const duracion = n => { const a = Math.floor(n / 12), m = n % 12; return [a && `
 const uid = () => crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
 
 let S = D.vacio(), local = { tema: 'oscuro', neon: 'suave', carpeta: null, inicio: false, avisos: true }, nube = null, sucio = false, vista = 'inicio';
-const ui = { mes: null, pagos: 'tabla', extra: null, buscar: '' };
+const ui = { plan: 'antes', plazo: null, infl: 'esperada', mes: null, pagos: 'tabla', extra: null, buscar: '' };
 
 // ---------- guardado ----------
 const persistir = () => A.poner('datos', S);
@@ -187,12 +187,12 @@ function dona(partes, centro, sub, id) {
   return `<div class="dona"><svg viewBox="0 0 160 160" role="img" aria-label="${id}: ${partes.map(p => `${p.n} ${dec(p.v / tot * 100, 1)} %`).join(', ')}">${arcos}<text class="cen" x="80" y="82">${centro}</text><text class="sub" x="80" y="97">${sub}</text></svg>
   <ul class="ley">${partes.map(p => `<li><i style="background:var(--${p.c})"></i><span>${p.n}</span><b class="num">${pesos(p.v)}<small>${dec(p.v / tot * 100, 1)} %</small></b></li>`).join('')}</ul></div>`;
 }
-function lineas(el, series) {
+function lineas(el, series, etiqueta = 'Deuda en pesos de hoy según cada opción') {
   const W = Math.max(320, Math.min(900, el.clientWidth || 700)), H = 250, L = 52, R = 12, T = 10, B = 28, n = Math.max(...series.map(s => s.d.length)) - 1, max = Math.max(...series.flatMap(s => s.d)) * 1.04;
-  const x = i => L + i / n * (W - L - R), y = v => T + (1 - v / max) * (H - T - B), paso = [2e7, 5e7, 1e8].find(p => max / p <= 6) || 2e8; let g = '';
-  for (let v = 0; v <= max; v += paso) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--borde)" stroke-width="1"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v / 1e6} M</text>`;
-  for (let a = 0; a * 12 <= n; a += 5) g += `<text x="${x(a * 12)}" y="${H - 8}" text-anchor="${a ? 'middle' : 'start'}">${a ? `${a} años` : 'Hoy'}</text>`;
-  el.innerHTML = `<div class="ll">${series.map(s => `<span><i style="background:var(--${s.c})"></i>${s.n}</span>`).join('')}</div><div style="position:relative"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Deuda en pesos de hoy según cada opción">${g}${series.map(s => `<path d="M${s.d.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('L')}" stroke="var(--${s.c})" stroke-width="2"/>`).join('')}<line id="cruz" y1="${T}" y2="${H - B}" stroke="var(--txt2)" stroke-width="1" hidden/></svg><div class="tip" hidden></div></div>`;
+  const x = i => L + i / n * (W - L - R), y = v => T + (1 - v / max) * (H - T - B), paso = [2e5, 5e5, 1e6, 2e6, 5e6, 1e7, 2e7, 5e7, 1e8].find(p => max / p <= 6) || 2e8; let g = '';
+  for (let v = 0; v <= max; v += paso) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--borde)" stroke-width="1"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${(v / 1e6).toLocaleString('es-CO')} M</text>`;
+  for (let a = 0; a * 12 <= n; a += n <= 72 ? 1 : n <= 144 ? 2 : 5) g += `<text x="${x(a * 12)}" y="${H - 8}" text-anchor="${a ? 'middle' : 'start'}">${a ? `${a} año${a > 1 ? 's' : ''}` : 'Hoy'}</text>`;
+  el.innerHTML = `<div class="ll">${series.map(s => `<span><i style="background:var(--${s.c})"></i>${s.n}</span>`).join('')}</div><div style="position:relative"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${etiqueta}">${g}${series.map(s => `<path d="M${s.d.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('L')}" stroke="var(--${s.c})" stroke-width="2"/>`).join('')}<line id="cruz" y1="${T}" y2="${H - B}" stroke="var(--txt2)" stroke-width="1" hidden/></svg><div class="tip" hidden></div></div>`;
   const svg = $('svg', el), tip = $('.tip', el), cruz = $('#cruz', el);
   const mover = e => { const b = svg.getBoundingClientRect(), i = Math.max(0, Math.min(n, Math.round(((e.clientX - b.left) / b.width * W - L) / (W - L - R) * n)));
     cruz.removeAttribute('hidden'); cruz.setAttribute('x1', x(i)); cruz.setAttribute('x2', x(i)); tip.hidden = false;
@@ -230,6 +230,37 @@ function explicacion(v, r) {
       <p>Paga antes del vencimiento para no sumar mora y usa el código "Abono Extra Para Reducir Plazo" para el dinero extra.</p></details></section>`;
 }
 
+// Compara seguir en UVR con pasar a pesos por el mismo saldo y el mismo plazo.
+function uvrOPesos(v) {
+  const c = S.config, px = c.pesos || { ea: 12.1, costo: 0 }, inf = ui.infl === 'esperada' ? c.inf : { anios: {}, largoPlazo: +ui.infl };
+  const b = { ...v, inf, eaPesos: px.ea, costo: px.costo }, n = Math.min(v.n, ui.plazo || c.metaAnios * 12), r = M.compararPesos({ ...b, n }), eq = M.inflacionEquilibrio(v.ea, px.ea);
+  let hasta = 0; for (let k = 60; k <= v.n; k++) if (M.compararPesos({ ...b, n: k }).ahorroHoy > 0) hasta = k;
+  // tasa en pesos con la que ambas opciones cuestan lo mismo en este plazo
+  let lo = v.ea, hi = 40; for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if (M.compararPesos({ ...b, n, eaPesos: m }).ahorroHoy > 0) hi = m; else lo = m; }
+  const gana = x => Math.abs(x.ahorroHoy) < x.pesos.hoy * .02 ? 'Casi igual' : x.ahorroHoy > 0 ? 'UVR' : 'Pesos', seg = v.seguros.vida + v.seguros.incendio + v.seguros.desempleo, pct = c.ingresos ? (r.cuotaPesos + seg) / c.ingresos * 100 : 0;
+  const plazos = [60, 120, 180, 240, 300].filter(x => x < v.n - 6).concat(v.n), dif = x => `${x > 0 ? 'UVR' : 'Pesos'}: ${pesos(Math.abs(x))}`, g = gana(r);
+  ui.etiqueta = 'Cuota mensual en UVR y en pesos'; const cu = r.cuotaUvr / v.uvrHoy;
+  ui.series = [{ n: 'Cuota en UVR', c: 's1', d: Array.from({ length: n }, (_, k) => cu * M.uvr(M.sumarMes(v.inicio, k) + '-15', v.anclas, inf).valor) }, { n: 'Cuota en pesos', c: 's2', d: Array(n).fill(r.cuotaPesos) }];
+  const fila = (t, a, z) => `<tr><td>${t}</td><td>${a}</td><td>${z}</td></tr>`;
+  return `<h1>¿Sigo en UVR o paso a pesos?</h1><div class="rejilla"><section class="carta heroe c6"><label class="campo" style="margin-top:0"><span>Pagar todo en <output id="op">${duracion(n)}</output></span><input type="range" id="plazo" min="60" max="${v.n}" step="1" value="${n}"></label>
+      <p><small>${r.ahorroHoy > 0 ? 'Quedándote en UVR ahorrarías' : 'Pasando a pesos ahorrarías'}, en pesos de hoy</small></p><div class="grande num">${pesos(Math.abs(r.ahorroHoy))}</div>
+      <p>${g === 'Casi igual' ? 'Es una diferencia pequeña: en este plazo las dos opciones cuestan casi lo mismo.' : `En este plazo conviene más <b>${g === 'UVR' ? 'quedarte en UVR' : 'pesos'}</b> con esta inflación.`}</p>
+      <h3>Inflación promedio</h3><div class="seg">${[['esperada', 'Esperada'], ['5', '5 %'], ['7', '7 %'], ['9', '9 %']].map(([k, t]) => `<button data-infl="${k}" aria-pressed="${ui.infl === k}">${t}</button>`).join('')}</div></section>
+    <section class="carta c6"><h2>Oferta en pesos</h2>${campo('eap', 'Tasa en pesos (% efectivo anual)', String(px.ea).replace('.', ','), 'inputmode="decimal"')}${campoPesos('costo', 'Costos del cambio, si los hay', px.costo, '0')}<button class="btn primario" id="gp">Comparar</button>
+      <p class="nota">La tasa inicial de 12,1 % es la publicada para afiliados al FNA por cesantías con ingresos de 2 a 4 salarios mínimos (diciembre de 2026). Cámbiala por la que te ofrezcan.</p>
+      <div class="alerta">En este plazo te conviene pasar a pesos solo si te ofrecen <b>menos de ${dec(lo)} %</b>.</div></section>
+    <section class="carta"><h2>Comparativo a ${duracion(n)}</h2><div class="tabla compacta"><table><thead><tr><th>Concepto</th><th>UVR</th><th>Pesos</th></tr></thead><tbody>
+      ${fila('Primera cuota', pesos(ui.series[0].d[0]), pesos(r.cuotaPesos))}${fila('Última cuota', pesos(ui.series[0].d.at(-1)), pesos(r.cuotaPesos))}${fila('Total que pagas', pesos(r.uvr.total), pesos(r.pesos.total))}${fila('Total en pesos de hoy', pesos(r.uvr.hoy), pesos(r.pesos.hoy))}${fila('Costo sobre la deuda*', pesos(r.uvr.hoy - r.deuda), pesos(r.pesos.hoy - r.deuda))}</tbody></table></div><p class="nota">*En pesos de hoy. No incluye seguros, que serían parecidos en las dos opciones.</p>
+      ${r.cruceCuota ? `<p>La cuota en UVR empieza más baja y supera a la de pesos en <b>${D.mesLargo(r.cruceCuota)}</b>.</p>` : ''}${r.antes > 0 ? `<p>Si te quedas en UVR y pagas lo mismo que pagarías en pesos, terminas <b>${duracion(r.antes)} antes</b>.</p>` : r.sobra ? '<p>Con esta inflación, pagar en UVR la misma cuota que en pesos no alcanza para terminar en este plazo.</p>' : ''}
+      ${pct ? `<div class="alerta ${pct > 40 ? 'roja' : ''}">En pesos pagarías ${pesos(r.cuotaPesos + seg)} al mes con seguros, el <b>${dec(pct, 0)} % de tu salario</b>. El FNA revisa tu capacidad de pago antes de aprobar el cambio.</div>` : ''}</section>
+    <section class="carta"><h2>Cómo cambia la cuota</h2><div class="linea" id="graf"></div></section>
+    <section class="carta"><h2>¿Hasta qué plazo conviene la UVR?</h2><p>${hasta >= v.n ? 'Con esta inflación, la UVR cuesta menos en todos los plazos.' : hasta ? `Con esta inflación, la UVR cuesta menos si terminas en <b>${duracion(hasta)}</b> o antes. En plazos más largos pagas menos en pesos.` : 'Con esta inflación, pesos cuesta menos en todos los plazos desde 5 años.'}</p>
+      <div class="tabla compacta"><table><thead><tr><th>Plazo</th><th>Cuota hoy UVR</th><th>Cuota pesos</th><th>Quién ahorra (pesos de hoy)</th><th>Quién ahorra (suma de cuotas)</th></tr></thead><tbody>${plazos.map(k => { const x = M.compararPesos({ ...b, n: k }); return `<tr><td>${duracion(k)}</td><td>${pesos(x.cuotaUvr)}</td><td>${pesos(x.cuotaPesos)}</td><td>${dif(x.ahorroHoy)}</td><td>${dif(x.ahorroTotal)}</td></tr>`; }).join('')}</tbody></table></div>
+      <p class="nota">"Pesos de hoy" descuenta la inflación, porque $1 de una cuota lejana vale menos. "Suma de cuotas" suma los pesos tal como se pagan.</p></section>
+    <section class="carta c6"><h2>Cómo decidir</h2><p>El punto de equilibrio es una inflación promedio de <b>${dec(eq)} %</b> al año. Si es menor, el crédito en UVR es más barato; si es mayor, el de pesos.</p><p>En pesos la cuota queda fija y no te afecta la inflación. En UVR empiezas pagando menos y asumes ese riesgo.</p><p>En plazos largos, parte del ahorro en pesos viene de pagar cuotas más altas desde el comienzo. Con abonos a capital logras algo parecido en UVR.</p></section>
+    <section class="carta c6"><h2>Cómo pedir el cambio al FNA</h2><ol><li>Pide una simulación con tasa, cuota y costos. El trámite se llama <b>Cambio de condiciones iniciales</b>, modalidad UVR a pesos.</li><li>Ten el crédito al día y lleva los soportes de ingresos. Un empleado necesita certificación laboral de máximo 30 días.</li><li>Escribe aquí la tasa que te ofrezcan y compara antes de firmar.</li><li>Sigue pagando normalmente mientras lo estudian.</li></ol><p class="nota">FNA: línea gratuita 01 8000 52 7070. Requisitos consultados en diciembre de 2026.</p></section></div>`;
+}
+
 const P = {
   inicio() {
     const v = D.vigente(S, hoy()); if (!v) return `<h1>Tu apartamento</h1>${sinDatos()}`;
@@ -263,13 +294,15 @@ const P = {
   },
   plan() {
     const v = D.vigente(S, hoy()); if (!v) return `<h1>Plan para terminar antes</h1>${sinDatos()}`;
+    const pest = `<div class="seg" style="margin-bottom:14px">${[['antes', 'Terminar antes'], ['pesos', 'UVR o pesos']].map(([k, t]) => `<button data-plan="${k}" aria-pressed="${ui.plan === k}">${t}</button>`).join('')}</div>`;
+    if (ui.plan === 'pesos') return pest + uvrOPesos(v);
     const c = S.config, meses = c.metaAnios * 12, anual = c.usaCesantias ? c.cesantias || c.ingresos : 0, b = { ...v, anual, mesAnual: c.mesAnual };
     const nec = Math.ceil(M.extraParaPlazo(b, meses) / 1000) * 1000, normal = v.cuota * v.uvrHoy + v.seguros.vida + v.seguros.incendio + v.seguros.desempleo;
     const extra = ui.extra ?? nec, s0 = M.simular({ ...v, modo: 'plazo' }), sp = M.simular({ ...b, extra, modo: 'plazo' }), sc = M.simular({ ...b, extra, modo: 'cuota' });
     const pct = x => c.ingresos ? x / c.ingresos * 100 : 0, tot = normal + extra, clase = pct(tot) <= 30 ? 'verde' : pct(tot) <= 40 ? '' : 'roja', hay = extra + anual > 0;
     const fila = (n, s) => `<tr><td>${n}</td><td>${cap(M.MESES[s.fin.slice(5) - 1].slice(0, 3))} ${s.fin.slice(0, 4)}</td><td>${duracion(s.meses)}</td><td>${pesos(s.interesesHoy)}</td><td>${pesos(s0.interesesHoy - s.interesesHoy)}</td><td>${pesos((s.filas[Math.min(60, s.meses - 2)]?.cuotaUvr || 0) * v.uvrHoy)}</td></tr>`;
-    ui.series = [{ n: 'Sin abonos', c: 's1', s: s0 }, { n: 'Reducir cuota', c: 's2', s: sc }, { n: 'Reducir plazo', c: 's3', s: sp }].map(x => ({ n: x.n, c: x.c, d: [v.saldo * v.uvrHoy, ...x.s.filas.map(f => f.saldoUvr * v.uvrHoy)] })).filter((x, i) => !i || hay);
-    return `<h1>Plan para terminar antes</h1><div class="rejilla"><section class="carta heroe c6"><label class="campo" style="margin-top:0"><span>Quiero terminar en <output id="oa">${c.metaAnios}</output> años</span><input type="range" id="meta" min="5" max="25" value="${c.metaAnios}"></label>
+    ui.etiqueta = undefined; ui.series = [{ n: 'Sin abonos', c: 's1', s: s0 }, { n: 'Reducir cuota', c: 's2', s: sc }, { n: 'Reducir plazo', c: 's3', s: sp }].map(x => ({ n: x.n, c: x.c, d: [v.saldo * v.uvrHoy, ...x.s.filas.map(f => f.saldoUvr * v.uvrHoy)] })).filter((x, i) => !i || hay);
+    return `${pest}<h1>Plan para terminar antes</h1><div class="rejilla"><section class="carta heroe c6"><label class="campo" style="margin-top:0"><span>Quiero terminar en <output id="oa">${c.metaAnios}</output> años</span><input type="range" id="meta" min="5" max="25" value="${c.metaAnios}"></label>
       <p><small>Paga de más cada mes</small></p><div class="grande num">${pesos(nec)}</div><p>Cuota de hoy ${pesos(normal)} + abono = <b>${pesos(normal + nec)}</b> al mes${c.ingresos ? `, el <b>${dec(pct(normal + nec), 0)} %</b> de tu salario` : ''}.</p>
       <label class="check"><input type="checkbox" id="ces" ${c.usaCesantias ? 'checked' : ''}><span>Abonar también ${pesos(c.cesantias || c.ingresos)} al año (cesantías, en ${M.MESES[c.mesAnual - 1]})</span></label><p class="nota">Son pesos de hoy: el abono debe subir cada año con la inflación, igual que la cuota.</p></section>
     <section class="carta c6"><h2>Prueba otro abono</h2><label class="campo"><span>Abono extra al mes: <output id="oe" class="num">${pesos(extra)}</output></span><input type="range" id="extra" min="0" max="2500000" step="10000" value="${extra}"></label>${ui.extra != null ? '<button class="btn" id="volver">Volver al abono de la meta</button>' : ''}
@@ -283,7 +316,7 @@ const P = {
   diccionario() {
     const v = D.vigente(S, hoy()), c = S.credito, q = S.cuotas[c.periodo] || {}, u = c.seguros, V = v ? { uvr: '$' + dec(v.uvrHoy, 4), prestamo: c.prestamo && pesos(c.prestamo), corte: c.fechaSaldo && fecha(c.fechaSaldo), vence: q.vence && fecha(q.vence), cuotas: q.numero && c.cuotasTotales && `${q.numero} de ${c.cuotasTotales}`, capital: q.capital && pesos(q.capital), interes: q.interes && pesos(q.interes), ea: `${dec(c.ea)} %`, eaMora: `${dec(c.eaMora)} %`, cuota: q.cuota && pesos(q.cuota), subtotal: q.subtotal && pesos(q.subtotal), total: q.total != null && pesos(q.total), vida: pesos(u.vida), incendio: pesos(u.incendio), desempleo: pesos(u.desempleo), seguros: pesos(u.vida + u.incendio + u.desempleo), anticipos: q.anticipos && pesos(q.anticipos), saldo: pesos(v.saldo * v.uvrHoy) } : {};
     const n = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(), b = n(ui.buscar);
-    const h = GRUPOS.map(([g, t]) => { const f = t.filter(x => !b || n(x[0] + ' ' + x[2]).includes(b)); return f.length ? `<section class="carta"><h2>${g}</h2>${f.map(([a, d, e, k]) => `<details ${b ? 'open' : ''}><summary><span>${a}</span><span class="chip">${d === 'E' ? 'Extracto' : d === 'R' ? 'Estado de cuenta' : 'Ambos'}</span></summary><p>${e}${k && V[k] ? ` <b style="color:var(--txt)">En tu crédito: ${V[k]}.</b>` : ''}</p></details>`).join('')}</section>` : ''; }).join('');
+    const h = GRUPOS.map(([g, t]) => { const f = t.filter(x => !b || n(x[0] + ' ' + x[2]).includes(b)); return f.length ? `<section class="carta"><h2>${g}</h2>${f.map(([a, d, e, k]) => `<details ${b ? 'open' : ''}><summary><span>${a}</span><span class="chip">${!d ? 'General' : d === 'E' ? 'Extracto' : d === 'R' ? 'Estado de cuenta' : 'Ambos'}</span></summary><p>${e}${k && V[k] ? ` <b style="color:var(--txt)">En tu crédito: ${V[k]}.</b>` : ''}</p></details>`).join('')}</section>` : ''; }).join('');
     return `<h1>Diccionario del FNA</h1><label class="campo"><span>Buscar un concepto</span><input id="buscar" type="search" value="${esc(ui.buscar)}" placeholder="Ej.: anticipos" autocomplete="off"></label><div class="rejilla">${h || '<div class="carta vacio">No encontré ese concepto. Prueba con otra palabra.</div>'}</div>`;
   },
   opciones() {
@@ -322,7 +355,10 @@ function enlazar() {
   on('#nuevo', () => hojaPago()); on('#excel', () => entregar(new File([csv()], 'pagos-apartamento.csv', { type: 'text/csv' })));
   on('#meta', e => $('#oa').textContent = e.target.value, 'oninput'); on('#meta', e => { ui.extra = null; config({ metaAnios: +e.target.value }); }, 'onchange'); on('#ces', e => { ui.extra = null; config({ usaCesantias: e.target.checked }); }, 'onchange');
   on('#extra', e => $('#oe').textContent = pesos(+e.target.value), 'oninput'); on('#extra', e => { ui.extra = +e.target.value; pintar(); }, 'onchange'); on('#volver', () => { ui.extra = null; pintar(); });
-  if ($('#graf')) lineas($('#graf'), ui.series); on('#buscar', e => { ui.buscar = e.target.value; pintar(); }, 'oninput');
+  if ($('#graf')) lineas($('#graf'), ui.series, ui.etiqueta);
+  $$('[data-plan]', v).forEach(b => b.onclick = () => { ui.plan = b.dataset.plan; pintar(); }); $$('[data-infl]', v).forEach(b => b.onclick = () => { ui.infl = b.dataset.infl; pintar(); });
+  on('#plazo', e => $('#op').textContent = duracion(+e.target.value), 'oninput'); on('#plazo', e => { ui.plazo = +e.target.value; pintar(); }, 'onchange');
+  on('#gp', () => { const ea = Math.max(1, Math.min(40, parseFloat($('#eap').value.replace(',', '.')) || 12.1)); config({ pesos: { ea, costo: aNum($('#costo').value) } }); avisar('Comparativo actualizado'); }); on('#buscar', e => { ui.buscar = e.target.value; pintar(); }, 'oninput');
   on('#gd', () => { config({ precio: aNum($('#precio').value), inicial: aNum($('#inicial').value), ingresos: aNum($('#ingresos').value), cesantias: aNum($('#cesantias').value) }); avisar('Datos aplicados'); });
   on('#gi', () => { const n = id => Math.max(-5, Math.min(40, parseFloat($(id).value.replace(',', '.')) || 0)); config({ inf: { anios: Object.fromEntries(Object.keys(S.config.inf.anios).map(a => [a, n('#i' + a)])), largoPlazo: n('#ilp') } }); avisar('Inflación aplicada'); });
   on('#avisos', e => { local.avisos = e.target.checked; guardarLocal(); pintar(); }, 'onchange'); on('#probar', () => PC.probarAviso()); on('#carpeta', async () => { if (await pedirCarpeta(true)) { await copiaEnCarpeta(); pintar(); } }); on('#abrirc', () => PC.abrirCarpeta(''));
@@ -393,7 +429,7 @@ function bienvenida() {
   try { S = D.unir(D.vacio(), await A.leer('datos')); local = { ...local, ...await A.leer('local') }; nube = await leerNube(); } catch (e) { console.error(e); avisar('No pude abrir los datos guardados.'); }
   if (PC) local.carpeta = await PC.carpeta();
   $('#guardar').onclick = e => ocupado(e.currentTarget, guardar); $('#actualizar').onclick = e => ocupado(e.currentTarget, actualizar);
-  matchMedia('(prefers-color-scheme:dark)').addEventListener('change', pintar); let w = innerWidth; addEventListener('resize', () => { if (innerWidth !== w) { w = innerWidth; if ($('#graf')) lineas($('#graf'), ui.series); } });
+  matchMedia('(prefers-color-scheme:dark)').addEventListener('change', pintar); let w = innerWidth; addEventListener('resize', () => { if (innerWidth !== w) { w = innerWidth; if ($('#graf')) lineas($('#graf'), ui.series, ui.etiqueta); } });
   addEventListener('beforeunload', () => persistir()); marcar(); pintar(); navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator && !PC) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (!local.inicio) bienvenida(); traerUVR().then(ok => ok && (persistir(), !$('#hoja').open && pintar())).catch(() => {});

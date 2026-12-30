@@ -79,3 +79,23 @@ export function extraParaPlazo(p, meses) {
   }
   return hi;
 }
+
+// ---------- UVR frente a pesos ----------
+// Mismo saldo y mismo plazo, sin seguros (serían parecidos en ambos). "hoy" descuenta la inflación: poder de compra actual.
+export function compararPesos({ saldo, ea, eaPesos, n, inicio, uvrHoy, anclas, inf, costo = 0 }) {
+  const i = tasaMensual(ea), j = tasaMensual(eaPesos), deuda = saldo * uvrHoy, cu = cuotaPara(saldo, i, n), cp = cuotaPara(deuda, j, n);
+  const r = { n, deuda, cuotaUvr: cu * uvrHoy, cuotaPesos: cp, uvr: { total: 0, hoy: 0 }, pesos: { total: costo, hoy: costo }, cruceCuota: null, cruceSaldo: null, maxUvr: 0 };
+  let su = saldo, sp = deuda, alt = saldo; r.antes = 0;
+  for (let k = 0; k < n; k++) {
+    const periodo = sumarMes(inicio, k), v = uvr(periodo + '-15', anclas, inf).valor, pu = cu * v;
+    r.uvr.total += pu; r.uvr.hoy += cu * uvrHoy; r.pesos.total += cp; r.pesos.hoy += cp * uvrHoy / v;
+    if (!r.cruceCuota && pu > cp) r.cruceCuota = periodo;
+    su = su * (1 + i) - cu; sp = sp * (1 + j) - cp; r.maxUvr = Math.max(r.maxUvr, su * v);
+    // seguir en UVR pagando la misma cuota que se pagaría en pesos
+    if (alt > 0) { alt = alt * (1 + i) - cp / v; if (alt <= 0) r.antes = n - k - 1; }
+  }
+  r.sobra = alt > 1e-6 ? alt : 0; r.ahorroHoy = r.pesos.hoy - r.uvr.hoy; r.ahorroTotal = r.pesos.total - r.uvr.total;
+  return r;
+}
+// Inflación anual constante con la que las dos opciones cuestan lo mismo.
+export const inflacionEquilibrio = (ea, eaPesos) => ((1 + eaPesos / 100) / (1 + ea / 100) - 1) * 100;

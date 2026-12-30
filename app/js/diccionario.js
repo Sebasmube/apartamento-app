@@ -10,6 +10,7 @@ export const GRUPOS = [
   ['Tipo de crédito: Cesantías', 'E', 'Indica que obtuviste el crédito como afiliado al FNA por cesantías.'],
   ['Fecha de apertura y vencimiento final', 'R', 'Cuándo empezó el crédito y cuándo termina si solo pagas la cuota normal.'],
   ['IPC proyectado', 'R', 'Inflación que usa el sistema para proyectar. El IPC es el índice de precios que mueve la UVR.'],
+  ['Crédito en pesos', '', 'Alternativa a la UVR: la tasa y la cuota quedan fijas en pesos. La tasa es más alta porque ya incluye la inflación que espera la entidad. Compáralo en Plan → UVR o pesos.'],
   ['Base de cálculo 360 / comercial', 'R', 'Para calcular intereses, el FNA cuenta meses de 30 días y años de 360.'],
   ['Fórmula de interés: compuesto', 'R', 'La tasa anual se convierte a su equivalente mensual (no se divide simplemente entre 12).']]],
  ['Fechas y estado', [
