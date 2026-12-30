@@ -2,7 +2,8 @@
 import fs from 'node:fs';
 const ARCHIVO = new URL('../app/uvr.json', import.meta.url), BASE = 'https://suameca.banrep.gov.co/estadisticas-economicas-back/rest/estadisticaEconomicaRestService/';
 const actual = JSON.parse(fs.readFileSync(ARCHIVO, 'utf8'));
-const dia = x => typeof x === 'number' && x > 1e12 ? new Date(x - 5 * 36e5).toISOString().slice(0, 10) // hora de Colombia
+let desfase = 0; // la hora de corte puede venir en UTC o en hora de Colombia
+const dia = x => typeof x === 'number' && x > 1e12 ? new Date(x + desfase).toISOString().slice(0, 10)
   : typeof x === 'string' ? (/^(\d{4})[-/](\d\d)[-/](\d\d)/.exec(x)?.slice(1).join('-') ?? (m => m ? `${m[3]}-${m[2]}-${m[1]}` : null)(/^(\d\d)[-/](\d\d)[-/](\d{4})/.exec(x))) : null;
 const valores = {};
 const recorrer = n => {
@@ -11,11 +12,14 @@ const recorrer = n => {
 };
 for (const id of [850, 100005]) {
   const r = await fetch(`${BASE}consultaInformacionSerieXTipoDato?idSerie=${id}&tipoDato=0&cantDatos=120`, { headers: { Accept: 'application/json', Origin: 'https://suameca.banrep.gov.co', Referer: 'https://suameca.banrep.gov.co/' }, signal: AbortSignal.timeout(30e3) }).catch(e => ({ ok: false, status: e.message }));
-  const t = r.ok ? await r.text() : ''; console.log('serie', id, r.status, t.slice(0, 300)); try { recorrer(JSON.parse(t)); } catch { continue; }
-  // Se acepta la serie solo si coincide con un valor oficial ya conocido.
-  const comunes = Object.keys(actual.anclas).filter(k => valores[k]);
-  if (comunes.length && comunes.every(k => Math.abs(valores[k] - actual.anclas[k]) < 0.001)) break;
-  Object.keys(valores).forEach(k => delete valores[k]);
+  const t = r.ok ? await r.text() : ''; console.log('serie', id, r.status, t.slice(0, 300)); let j; try { j = JSON.parse(t); } catch { continue; }
+  // Se acepta la serie solo si coincide con los valores oficiales ya conocidos.
+  const sirve = [0, -5 * 36e5, 5 * 36e5].some(d => {
+    desfase = d; Object.keys(valores).forEach(k => delete valores[k]); recorrer(j);
+    const comunes = Object.keys(actual.anclas).filter(k => valores[k]);
+    return comunes.length && comunes.every(k => Math.abs(valores[k] - actual.anclas[k]) < 0.001);
+  });
+  if (sirve) break; Object.keys(valores).forEach(k => delete valores[k]);
 }
 const fechas = Object.keys(valores).sort(); console.log('leídos', fechas.length, fechas[0], fechas.at(-1));
 if (!fechas.length) { console.error('No se obtuvo una serie válida; se conserva el archivo actual.'); process.exit(1); }
