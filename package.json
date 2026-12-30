@@ -1,0 +1,47 @@
+{
+  "name": "mi-apartamento",
+  "productName": "Mi Apartamento",
+  "version": "1.0.0",
+  "description": "Control de pagos de un crédito de vivienda del FNA en UVR",
+  "author": "Mi Apartamento",
+  "private": true,
+  "main": "desktop/main.js",
+  "scripts": {
+    "prueba": "node test/motor.mjs",
+    "app": "electron .",
+    "instalador": "electron-builder --win nsis --x64 --publish never"
+  },
+  "build": {
+    "appId": "co.miapartamento.app",
+    "files": [
+      "app/**",
+      "desktop/**"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "icon": "desktop/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerLanguages": [
+        "es_ES"
+      ],
+      "language": "3082",
+      "artifactName": "Instalar-Mi-Apartamento-${version}.exe",
+      "shortcutName": "Mi Apartamento"
+    }
+  },
+  "dependencies": {
+    "jsqr": "^1.4.0",
+    "pdfjs-dist": "^6.5.438",
+    "qrcode-generator": "^2.0.4"
+  },
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
+  }
+}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es-CO" data-tema="auto" data-neon="suave">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src blob:; connect-src 'self' https://api.github.com https://sebasmube.github.io; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<title>Mi Apartamento</title>
+<meta name="theme-color" content="#0a0f1e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mi Apto">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="icon" href="icons/192.png">
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<header class="barra">
+  <div class="marca"><img src="icons/192.png" alt="" width="34" height="34"><div><b>Mi Apartamento</b><small id="estado" role="status"></small></div></div>
+  <div class="acciones">
+    <button id="actualizar" class="btn suave"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg><span>Actualizar</span></button>
+    <button id="guardar" class="btn primario"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/></svg><span>Guardar</span></button>
+  </div>
+</header>
+<nav id="nav" aria-label="Secciones"></nav>
+<main id="vista" tabindex="-1"></main>
+<dialog id="hoja"></dialog>
+<div id="aviso" role="status" aria-live="polite"></div>
+<script type="module" src="js/ui.js"></script>
+</body>
+</html>

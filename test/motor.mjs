@@ -1,0 +1,10 @@
+import * as M from '../app/js/motor.js';
+const anclas = { '2026-12-15': 422.0638, '2027-01-15': 423.6254 }, inf = { anios: { 2027: 5, 2028: 4 }, largoPlazo: 4 };
+const c = (ok, n) => { console.log(ok ? 'ok   ' : 'FALLA', n); if (!ok) process.exitCode = 1; }, cerca = (a, b, t) => Math.abs(a - b) <= t;
+c(cerca(M.uvr('2026-12-16', anclas, inf).valor, 422.1141, 1e-4), 'UVR diaria igual a la publicada');
+c(M.uvr('2027-03-15', anclas, inf).estimado, 'UVR futura marcada como estimada');
+const i = M.tasaMensual(7), p = { saldo: 400000, ea: 7, n: 300, cuota: M.cuotaPara(400000, i, 300), inicio: '2027-01', seguros: { vida: 5e4, incendio: 2e4 }, uvrHoy: 422.5, anclas, inf };
+const s = M.simular({ ...p, modo: 'plazo' }); c(s.meses === 300 && s.filas.at(-1).saldoUvr === 0, 'sin abonos termina en el plazo contratado');
+const x = M.extraParaPlazo(p, 120); c(M.simular({ ...p, extra: x, modo: 'plazo' }).meses === 120 && M.simular({ ...p, extra: x - 5000, modo: 'plazo' }).meses > 120, 'abono mínimo para 10 años');
+const a = M.simular({ ...p, extra: 3e5, modo: 'plazo' }), b = M.simular({ ...p, extra: 3e5, modo: 'cuota' });
+c(a.interesesHoy < b.interesesHoy && b.interesesHoy < s.interesesHoy && a.meses < b.meses, 'reducir plazo ahorra más que reducir cuota');

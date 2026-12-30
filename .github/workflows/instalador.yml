@@ -1,0 +1,32 @@
+name: Instalador de Windows
+on:
+  push: { tags: ['v*'] }
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run prueba
+      - run: npm run instalador
+      - name: Probar que la app instalada abre
+        shell: pwsh
+        run: |
+          $i = Get-ChildItem dist/Instalar-*.exe | Select-Object -First 1
+          Start-Process $i.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'Mi Apartamento.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'No se instaló' }
+          $env:APTO_PRUEBA = "$env:RUNNER_TEMP/prueba.json"
+          Start-Process $exe.FullName -Wait
+          Get-Content $env:APTO_PRUEBA
+          if (-not (Get-Content $env:APTO_PRUEBA | ConvertFrom-Json).ok) { throw 'La app no abrió bien' }
+      - uses: actions/upload-artifact@v4
+        with: { name: instalador, path: dist/Instalar-*.exe }
+      - if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release create "$GITHUB_REF_NAME" dist/Instalar-*.exe --title "Mi Apartamento $GITHUB_REF_NAME" --notes "Instalador para Windows 11."
