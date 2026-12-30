@@ -1,7 +1,7 @@
 {
   "name": "mi-apartamento",
   "productName": "Mi Apartamento",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Control de pagos de un crédito de vivienda del FNA en UVR",
   "author": "Mi Apartamento",
   "private": true,

@@ -210,6 +210,26 @@ const VISTAS = {
 const botonCargar = t => `<label class="btn primario">${t}<input type="file" class="cargar" accept="application/pdf,image/*" multiple hidden></label>`;
 const sinDatos = () => `<div class="carta vacio"><h2>Carga tus documentos del FNA</h2><p>Con el extracto y el reporte de estado de cuenta en PDF lleno los pagos, el saldo y tu plan.</p><p style="margin-top:16px">${botonCargar('Elegir PDF')}</p></div>`;
 
+// Explica, con los datos del usuario, por qué al comienzo se paga más interés que capital.
+function explicacion(v, r) {
+  const f = D.vivos(S.pagos).filter(p => p.interes > 0).sort((a, b) => a.fecha < b.fecha ? -1 : 1); if (!f.length || !r.capital) return '';
+  const s0 = M.simular({ ...v, modo: 'plazo' }), q = s0.filas[0], cruce = s0.filas.find(x => x.capital > x.interes), veces = r.interes / r.capital;
+  const suma = k => f.reduce((a, p) => a + (p[k] || 0), 0), otros = r.capital - suma('capital'), ant = r.anticipos;
+  const con = ant > 0 && ant / v.uvrHoy < v.saldo ? M.simular({ ...v, saldo: v.saldo - ant / v.uvrHoy, modo: 'plazo' }) : null;
+  const c = S.config, anual = c.usaCesantias ? c.cesantias || c.ingresos : 0, extra = Math.ceil(M.extraParaPlazo({ ...v, anual, mesAnual: c.mesAnual }, c.metaAnios * 12) / 1000) * 1000;
+  const anio = (x, k) => x.filas.slice(0, 12).reduce((a, y) => a + k(y), 0), sp = M.simular({ ...v, extra, anual, mesAnual: c.mesAnual, modo: 'plazo' });
+  const fila = (t, i, k) => `<tr><td>${t}</td><td>${i ? pesos(i) : '–'}</td><td>${k ? pesos(k) : '–'}</td></tr>`;
+  return `<section class="carta"><h2>¿Pago más intereses que capital?</h2>
+    <p>${veces > 1 ? `Sí. Por cada $1 que ha bajado tu deuda, <b>has pagado $${dec(veces, 1)} en intereses</b>` : 'No. Hasta hoy has pagado <b>más capital que intereses</b>'}: ${pesos(r.interes)} en intereses y ${pesos(r.capital)} en capital.</p>
+    <details><summary><span>De dónde salen estos valores</span></summary><p>De las columnas CAPITAL, INT. CORRIENTE e INT. MORA de la tabla de pagos en tu estado de cuenta del FNA.</p>
+      <div class="tabla compacta" style="margin-bottom:12px"><table><thead><tr><th>Cuota aplicada</th><th>Intereses</th><th>Capital</th></tr></thead><tbody>${f.map(p => fila(fecha(p.fecha), p.interes, p.capital)).join('')}${r.mora ? fila('Mora', r.mora, 0) : ''}${otros > 1 ? fila('Otros abonos', 0, otros) : ''}</tbody><tfoot><tr><td>Total</td><td>${pesos(r.interes)}</td><td>${pesos(r.capital)}</td></tr></tfoot></table></div>
+      <p>Los intereses de un mes suben si el FNA hace otro desembolso, porque la deuda crece.</p></details>
+    <details><summary><span>Por qué pasa</span></summary><p>Así funciona la cuota fija al comienzo: el interés se cobra sobre toda la deuda. En la cuota de ${D.mesLargo(q.periodo)}, ${pesos(q.interes)} son intereses y ${pesos(q.capital)} son capital.${q.capital < q.interes && cruce ? ` Si solo pagas la cuota normal, el capital superará a los intereses en ${D.mesLargo(cruce.periodo)}.` : ''}</p></details>
+    <details><summary><span>Qué puedes hacer</span></summary>${extra + anual > 0 ? `<p>Con tu plan de ${c.metaAnios} años (${pesos(extra)} extra al mes${anual ? ` y ${pesos(anual)} al año` : ''}), en las próximas 12 cuotas irían ${pesos(anio(sp, x => x.capital + x.extra))} a capital y ${pesos(anio(sp, x => x.interes))} a intereses. Sin abonos serían ${pesos(anio(s0, x => x.capital))} a capital y ${pesos(anio(s0, x => x.interes))} a intereses.</p>` : ''}
+      ${con ? `<p>Tienes ${pesos(ant)} guardados como cuotas anticipadas. Como abono para reducir plazo ahorrarían unos ${pesos(s0.interesesHoy - con.interesesHoy)} en intereses, en pesos de hoy, y ${duracion(s0.meses - con.meses)}. Pregúntale al FNA si puede cambiar esa aplicación. Si lo cambia, ese dinero deja de cubrir tus próximas cuotas y tendrías que pagarlas.</p>` : ''}
+      <p>Paga antes del vencimiento para no sumar mora y usa el código "Abono Extra Para Reducir Plazo" para el dinero extra.</p></details></section>`;
+}
+
 const P = {
   inicio() {
     const v = D.vigente(S, hoy()); if (!v) return `<h1>Tu apartamento</h1>${sinDatos()}`;
@@ -223,7 +243,7 @@ const P = {
     <section class="carta c5"><h2>Próxima cuota y UVR</h2><div class="datos"><div class="dato"><small>${cap(D.mesLargo(sig))}${cs.estimada ? ', estimada' : ''}</small><b class="num">${pesos(cs.subtotal)}</b></div><div class="dato"><small>UVR hoy</small><b class="num">$${dec(v.uvrHoy, 4)}</b></div>
       <div class="dato"><small>UVR al ${fecha(cs.vence)}${M.uvr(cs.vence, S.uvr, S.config.inf).estimado ? ', estimada' : ''}</small><b class="num">$${dec(M.uvr(cs.vence, S.uvr, S.config.inf).valor, 4)}</b></div><div class="dato"><small>Anticipos que sobran para ${D.mesLargo(M.sumarMes(S.credito.periodo, 1)).split(' ')[0]}</small><b class="num">${pesos(S.credito.aFavor)}</b></div></div><p style="margin-top:14px">${botonCargar('Agregar factura')}</p></section>
     <section class="carta c6"><h2>Cuánto del apartamento ya es tuyo</h2>${dona([{ n: 'Cuota inicial', v: ini, c: 's1' }, { n: 'Capital pagado', v: r.capitalPagado, c: 's3' }, { n: 'Por pagar', v: debe, c: 'resto' }], `${dec((ini + r.capitalPagado) / total * 100, 1)} %`, 'ya es tuyo', 'Avance')}<p class="nota">Sobre el precio de compra. Hoy debes ${pesos(v.saldo * v.uvrHoy)} de capital, porque la UVR sube con la inflación.</p></section>
-    <section class="carta c6"><h2>En qué se han ido tus pagos</h2>${dona([{ n: 'Capital', v: r.capital, c: 's1' }, { n: 'Intereses', v: r.interes, c: 's2' }, { n: 'Seguros', v: r.seguros, c: 's3' }, { n: 'Anticipos guardados', v: r.anticipos, c: 's4' }, ...(r.porConfirmar ? [{ n: 'Por confirmar con el FNA', v: r.porConfirmar, c: 'resto' }] : [])], corto(r.puesto), 'has puesto', 'Pagos')}<p class="nota">Las partes suman un poco más que lo que pusiste porque los anticipos crecen con la UVR.</p></section></div>`;
+    <section class="carta c6"><h2>En qué se han ido tus pagos</h2>${dona([{ n: 'Capital', v: r.capital, c: 's1' }, { n: 'Intereses', v: r.interes, c: 's2' }, { n: 'Seguros', v: r.seguros, c: 's3' }, { n: 'Anticipos guardados', v: r.anticipos, c: 's4' }, ...(r.porConfirmar ? [{ n: 'Por confirmar con el FNA', v: r.porConfirmar, c: 'resto' }] : [])], corto(r.puesto), 'has puesto', 'Pagos')}<p class="nota">Las partes suman un poco más que lo que pusiste porque los anticipos crecen con la UVR.</p></section>${explicacion(v, r)}</div>`;
   },
   pagos() {
     const seg = `<div class="seg" style="margin-bottom:14px">${[['tabla', 'Tabla de pagos'], ['cuotas', 'Cuotas'], ['facturas', 'Facturas']].map(([k, t]) => `<button data-seg="${k}" aria-pressed="${ui.pagos === k}">${t}</button>`).join('')}</div>`;
