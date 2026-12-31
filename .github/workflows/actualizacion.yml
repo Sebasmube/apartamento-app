@@ -3,11 +3,11 @@ on: { workflow_dispatch: , push: { branches: ['prueba/**'] } }
 permissions: { contents: read }
 jobs:
   safari:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm i --no-save playwright && npx playwright install webkit
+      - run: npm i --no-save playwright && npx playwright install --with-deps webkit
       - run: node test/actualizacion.mjs webkit a7159f6 e9b76ff b12c7a0 68ea7d8
