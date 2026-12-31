@@ -3,6 +3,7 @@ import * as D from './datos.js';
 import * as A from './almacen.js';
 import * as N from './nube.js';
 import { GRUPOS } from './diccionario.js';
+import * as F from './inflacion.js';
 import { PAGINA, REPO_DATOS, VERSION } from './config.js';
 
 const PC = window.equipo || null; // puente de Windows
@@ -244,9 +245,45 @@ function explicacion(v, r) {
       <p>Paga antes del vencimiento para no sumar mora y usa el código "Abono Extra Para Reducir Plazo" para el dinero extra.</p></details></section>`;
 }
 
+// Qué conviene: compara las cuatro proyecciones y decide con la de los analistas.
+function veredicto(v, b, n, esc, px, seg) {
+  const R = esc.map(x => ({ ...x, r: M.compararPesos({ ...b, inf: x.inf, n }) })), base = R.find(x => x.id === 'esperada').r, rel = base.ahorroHoy / base.pesos.hoy, igual = Math.abs(rel) < .02;
+  const pct = x => S.config.ingresos ? (x + seg) / S.config.ingresos * 100 : 0, pp = pct(base.cuotaPesos), uvrGana = igual || rel > 0;
+  const abonando = !uvrGana && base.antes > 0, titulo = abonando ? 'Te conviene más la UVR, si abonas a capital' : uvrGana ? 'Te conviene más quedarte en UVR' : pp > 40 ? 'Pesos sale más barato, pero la cuota sería muy alta' : 'Te conviene más pasar a pesos';
+  const texto = abonando ? `Con la cuota normal, pesos te ahorraría ${pesos(-base.ahorroHoy)} en ${duracion(n)}, porque te obliga a pagar ${pesos(base.cuotaPesos - base.cuotaUvr)} más al mes desde el comienzo. Si pagas esa misma cuota en UVR, terminas ${duracion(base.antes)} antes. Si no vas a hacer abonos, pesos cuesta menos en total.`
+    : igual ? `Con la inflación que esperan los analistas, las dos opciones cuestan casi lo mismo en ${duracion(n)}. Lo que inclina la balanza es la cuota: en UVR empiezas pagando ${pesos(base.cuotaPesos - base.cuotaUvr)} menos al mes y no necesitas hacer el trámite.`
+    : rel > 0 ? `Con la inflación que esperan los analistas ahorrarías ${pesos(base.ahorroHoy)} en ${duracion(n)}, y la cuota empieza ${pesos(base.cuotaPesos - base.cuotaUvr)} más baja.`
+    : `Con la inflación que esperan los analistas ahorrarías ${pesos(-base.ahorroHoy)} en ${duracion(n)}, pero la cuota empieza ${pesos(base.cuotaPesos - base.cuotaUvr)} más alta${pp ? ` y sería el ${dec(pp, 0)} % de tu salario con seguros` : ''}.`;
+  return `<section class="carta heroe"><h2>${titulo}</h2><p>${texto}</p><div class="tabla compacta" style="margin:12px 0"><table><thead><tr><th>Si la inflación es</th><th>Conviene</th><th>Ahorras*</th></tr></thead><tbody>${R.map(x => `<tr><td><b>${x.n}</b><br><small>${x.d}</small></td><td>${Math.abs(x.r.ahorroHoy) < x.r.pesos.hoy * .02 ? 'Casi igual' : x.r.ahorroHoy > 0 ? 'UVR' : 'Pesos'}</td><td>${pesos(Math.abs(x.r.ahorroHoy))}</td></tr>`).join('')}</tbody></table></div>
+    <p class="nota">*En pesos de hoy, pagando la cuota de cada opción durante ${duracion(n)}.</p><p>Revisa la decisión cada año. Cambia a pesos si el FNA te ofrece una tasa menor que la indicada arriba, o si la inflación deja de bajar.</p></section>`;
+}
+function proyeccion(v, esc, eq) {
+  const a0 = +hoy().slice(0, 4), an = esc[1].inf, br = esc[0].inf, val = (x, a) => x.anios[a] ?? x.largoPlazo, fin = a => M.uvr(`${a}-12-15`, v.anclas, an).valor, anios = Array.from({ length: 11 }, (_, k) => a0 + k);
+  const hist = Object.entries(F.HISTORIA).map(([a, x]) => [+a, x]), ult = hist.at(-1), futuro = x => [ult, ...anios.filter(a => a > ult[0]).map(a => [a, val(x, a)])];
+  ui.inflacion = { eq, series: [{ n: 'Inflación real', c: 's1', d: hist }, { n: 'Analistas', c: 's2', d: futuro(an), p: 1 }, { n: 'Banco de la República', c: 's3', d: futuro(br), p: 1 }] };
+  return `<section class="carta"><h2>Proyección de la inflación en Colombia</h2><p>La inflación anual iba en <b>${dec(F.ULTIMA.valor)} %</b> en ${F.ULTIMA.mes}. Los analistas y el Banco de la República esperan que baje.</p><div class="linea" id="ginf"></div>
+    <p>La línea punteada es tu punto de equilibrio, <b>${dec(eq)} %</b>. Si pagas lo mismo cada mes en las dos opciones, gana la UVR cuando la inflación promedio queda por debajo, y pesos cuando queda por encima. De 2010 a 2025 el promedio fue ${dec(F.promedio(2010, 2025))} %, y en la última década, ${dec(F.DECADA)} %.</p>
+    <div class="tabla compacta"><table><thead><tr><th>Año</th><th>Analistas</th><th>BanRep</th><th>UVR en diciembre</th><th>Tu cuota normal</th></tr></thead><tbody>${anios.map(a => `<tr><td>${a}</td><td>${dec(val(an, a))} %</td><td>${dec(val(br, a))} %</td><td>$${dec(fin(a))}</td><td>${pesos(v.cuota * fin(a))}</td></tr>`).join('')}</tbody></table></div>
+    <p class="nota">La UVR y la cuota usan la proyección de los analistas; la cuota va sin seguros. Fuentes: DANE, encuesta de expectativas del Banco de la República de diciembre de 2026 e Informe de Política Monetaria de octubre de 2026. Los analistas llegan hasta 2028: después uso ${dec(an.largoPlazo)} % como supuesto. Para el Banco de la República uso su meta de 3 % desde 2028. Nadie puede asegurar la inflación a 10 años.</p></section>`;
+}
+function grafInflacion(el, { series, eq }) {
+  const W = Math.max(320, Math.min(900, el.clientWidth || 700)), H = 260, L = 42, R = 12, T = 12, B = 28, a0 = series[0].d[0][0], a1 = Math.max(...series.map(s => s.d.at(-1)[0])), max = Math.ceil(Math.max(eq, ...series.flatMap(s => s.d.map(p => p[1]))) / 2) * 2;
+  const x = a => L + (a - a0) / (a1 - a0) * (W - L - R), y = z => T + (1 - z / max) * (H - T - B); let g = '';
+  for (let z = 0; z <= max; z += max > 8 ? 4 : 2) g += `<line x1="${L}" x2="${W - R}" y1="${y(z)}" y2="${y(z)}" stroke="var(--borde)" stroke-width="1"/><text x="${L - 7}" y="${y(z) + 4}" text-anchor="end">${z} %</text>`;
+  for (let a = Math.ceil(a0 / 5) * 5; a <= a1; a += 5) g += `<text x="${x(a)}" y="${H - 8}" text-anchor="${a === a0 ? 'start' : 'middle'}">${a}</text>`;
+  g += `<line x1="${L}" x2="${W - R}" y1="${y(eq)}" y2="${y(eq)}" stroke="var(--txt2)" stroke-width="1.5" stroke-dasharray="2 5"/><text x="${W - R}" y="${y(eq) - 6}" text-anchor="end">Equilibrio ${dec(eq)} %</text>`;
+  el.innerHTML = `<div class="ll">${series.map(s => `<span><i style="background:var(--${s.c})"></i>${s.n}</span>`).join('')}</div><div style="position:relative"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Inflación anual de Colombia y proyecciones">${g}${series.map(s => `<path d="M${s.d.map(p => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('L')}" stroke="var(--${s.c})" stroke-width="2"/>`).join('')}<line class="cz" y1="${T}" y2="${H - B}" stroke="var(--txt2)" stroke-width="1" hidden/></svg><div class="tip" hidden></div></div>`;
+  const svg = $('svg', el), tip = $('.tip', el), cz = $('.cz', el);
+  svg.onpointermove = svg.onpointerdown = e => { const b = svg.getBoundingClientRect(), a = Math.max(a0, Math.min(a1, Math.round(a0 + ((e.clientX - b.left) / b.width * W - L) / (W - L - R) * (a1 - a0))));
+    cz.removeAttribute('hidden'); cz.setAttribute('x1', x(a)); cz.setAttribute('x2', x(a)); tip.hidden = false;
+    tip.innerHTML = `<b>${a}</b>${series.map(s => { const p = s.d.find(q => q[0] === a); return !p || (s.p && a === s.d[0][0]) ? '' : `<div><i style="background:var(--${s.c})"></i>${dec(p[1])} %</div>`; }).join('')}`;
+    const px = x(a) / W * b.width; tip.style.left = (px > b.width / 2 ? px - tip.offsetWidth - 10 : px + 10) + 'px'; };
+  svg.onpointerleave = () => { tip.hidden = true; cz.setAttribute('hidden', ''); };
+}
+
 // Compara seguir en UVR con pasar a pesos por el mismo saldo y el mismo plazo.
 function uvrOPesos(v) {
-  const c = S.config, px = c.pesos || { ea: 12.1, costo: 0 }, inf = ui.infl === 'esperada' ? c.inf : { anios: {}, largoPlazo: +ui.infl };
+  const c = S.config, px = c.pesos || { ea: 12.1, costo: 0 }, esc = F.escenarios(c.inf), e0 = esc.find(x => x.id === ui.infl) || esc[1], inf = e0.inf;
   const b = { ...v, inf, eaPesos: px.ea, costo: px.costo }, n = Math.min(v.n, ui.plazo || c.metaAnios * 12), r = M.compararPesos({ ...b, n }), eq = M.inflacionEquilibrio(v.ea, px.ea);
   let hasta = 0; for (let k = 60; k <= v.n; k++) if (M.compararPesos({ ...b, n: k }).ahorroHoy > 0) hasta = k;
   // tasa en pesos con la que ambas opciones cuestan lo mismo en este plazo
@@ -259,19 +296,21 @@ function uvrOPesos(v) {
   return `<h1>¿Sigo en UVR o paso a pesos?</h1><div class="rejilla"><section class="carta heroe c6"><label class="campo" style="margin-top:0"><span>Pagar todo en <output id="op">${duracion(n)}</output></span><input type="range" id="plazo" min="60" max="${v.n}" step="1" value="${n}"></label>
       <p><small>${r.ahorroHoy > 0 ? 'Quedándote en UVR ahorrarías' : 'Pasando a pesos ahorrarías'}, en pesos de hoy</small></p><div class="grande num">${pesos(Math.abs(r.ahorroHoy))}</div>
       <p>${g === 'Casi igual' ? 'Es una diferencia pequeña: en este plazo las dos opciones cuestan casi lo mismo.' : `En este plazo conviene más <b>${g === 'UVR' ? 'quedarte en UVR' : 'pesos'}</b> con esta inflación.`}</p>
-      <h3>Inflación promedio</h3><div class="seg">${[['esperada', 'Esperada'], ['5', '5 %'], ['7', '7 %'], ['9', '9 %']].map(([k, t]) => `<button data-infl="${k}" aria-pressed="${ui.infl === k}">${t}</button>`).join('')}</div></section>
+      <h3>Proyección de inflación</h3><div class="seg">${esc.map(x => `<button data-infl="${x.id}" aria-pressed="${e0.id === x.id}">${x.c}</button>`).join('')}</div><p class="nota">${e0.n}: ${e0.d[0].toLowerCase() + e0.d.slice(1)}.</p></section>
     <section class="carta c6"><h2>Oferta en pesos</h2>${campo('eap', 'Tasa en pesos (% efectivo anual)', String(px.ea).replace('.', ','), 'inputmode="decimal"')}${campoPesos('costo', 'Costos del cambio, si los hay', px.costo, '0')}<button class="btn primario" id="gp">Comparar</button>
       <p class="nota">La tasa inicial de 12,1 % es la publicada para afiliados al FNA por cesantías con ingresos de 2 a 4 salarios mínimos (diciembre de 2026). Cámbiala por la que te ofrezcan.</p>
       <div class="alerta">En este plazo te conviene pasar a pesos solo si te ofrecen <b>menos de ${dec(lo)} %</b>.</div></section>
+    ${veredicto(v, b, n, esc, px, seg)}
     <section class="carta"><h2>Comparativo a ${duracion(n)}</h2><div class="tabla compacta"><table><thead><tr><th>Concepto</th><th>UVR</th><th>Pesos</th></tr></thead><tbody>
       ${fila('Primera cuota', pesos(ui.series[0].d[0]), pesos(r.cuotaPesos))}${fila('Última cuota', pesos(ui.series[0].d.at(-1)), pesos(r.cuotaPesos))}${fila('Total que pagas', pesos(r.uvr.total), pesos(r.pesos.total))}${fila('Total en pesos de hoy', pesos(r.uvr.hoy), pesos(r.pesos.hoy))}${fila('Costo sobre la deuda*', pesos(r.uvr.hoy - r.deuda), pesos(r.pesos.hoy - r.deuda))}</tbody></table></div><p class="nota">*En pesos de hoy. No incluye seguros, que serían parecidos en las dos opciones.</p>
       ${r.cruceCuota ? `<p>La cuota en UVR empieza más baja y supera a la de pesos en <b>${D.mesLargo(r.cruceCuota)}</b>.</p>` : ''}${r.antes > 0 ? `<p>Si te quedas en UVR y pagas lo mismo que pagarías en pesos, terminas <b>${duracion(r.antes)} antes</b>.</p>` : r.sobra ? '<p>Con esta inflación, pagar en UVR la misma cuota que en pesos no alcanza para terminar en este plazo.</p>' : ''}
       ${pct ? `<div class="alerta ${pct > 40 ? 'roja' : ''}">En pesos pagarías ${pesos(r.cuotaPesos + seg)} al mes con seguros, el <b>${dec(pct, 0)} % de tu salario</b>. El FNA revisa tu capacidad de pago antes de aprobar el cambio.</div>` : ''}</section>
     <section class="carta"><h2>Cómo cambia la cuota</h2><div class="linea" id="graf"></div></section>
+    ${proyeccion(v, esc, eq)}
     <section class="carta"><h2>¿Hasta qué plazo conviene la UVR?</h2><p>${hasta >= v.n ? 'Con esta inflación, la UVR cuesta menos en todos los plazos.' : hasta ? `Con esta inflación, la UVR cuesta menos si terminas en <b>${duracion(hasta)}</b> o antes. En plazos más largos pagas menos en pesos.` : 'Con esta inflación, pesos cuesta menos en todos los plazos desde 5 años.'}</p>
       <div class="tabla compacta"><table><thead><tr><th>Plazo</th><th>Cuota hoy UVR</th><th>Cuota pesos</th><th>Quién ahorra (pesos de hoy)</th><th>Quién ahorra (suma de cuotas)</th></tr></thead><tbody>${plazos.map(k => { const x = M.compararPesos({ ...b, n: k }); return `<tr><td>${duracion(k)}</td><td>${pesos(x.cuotaUvr)}</td><td>${pesos(x.cuotaPesos)}</td><td>${dif(x.ahorroHoy)}</td><td>${dif(x.ahorroTotal)}</td></tr>`; }).join('')}</tbody></table></div>
       <p class="nota">"Pesos de hoy" descuenta la inflación, porque $1 de una cuota lejana vale menos. "Suma de cuotas" suma los pesos tal como se pagan.</p></section>
-    <section class="carta c6"><h2>Cómo decidir</h2><p>El punto de equilibrio es una inflación promedio de <b>${dec(eq)} %</b> al año. Si es menor, el crédito en UVR es más barato; si es mayor, el de pesos.</p><p>En pesos la cuota queda fija y no te afecta la inflación. En UVR empiezas pagando menos y asumes ese riesgo.</p><p>En plazos largos, parte del ahorro en pesos viene de pagar cuotas más altas desde el comienzo. Con abonos a capital logras algo parecido en UVR.</p></section>
+    <section class="carta c6"><h2>Cómo decidir</h2><p>El punto de equilibrio es una inflación promedio de <b>${dec(eq)} %</b> al año. Si pagas lo mismo cada mes en las dos opciones, por debajo gana la UVR y por encima gana pesos.</p><p>En pesos la cuota queda fija y no te afecta la inflación. En UVR empiezas pagando menos y asumes ese riesgo.</p><p>En plazos largos, parte del ahorro en pesos viene de pagar cuotas más altas desde el comienzo. Con abonos a capital logras algo parecido en UVR.</p></section>
     <section class="carta c6"><h2>Cómo pedir el cambio al FNA</h2><ol><li>Pide una simulación con tasa, cuota y costos. El trámite se llama <b>Cambio de condiciones iniciales</b>, modalidad UVR a pesos.</li><li>Ten el crédito al día y lleva los soportes de ingresos. Un empleado necesita certificación laboral de máximo 30 días.</li><li>Escribe aquí la tasa que te ofrezcan y compara antes de firmar.</li><li>Sigue pagando normalmente mientras lo estudian.</li></ol><p class="nota">FNA: línea gratuita 01 8000 52 7070. Requisitos consultados en diciembre de 2026.</p></section></div>`;
 }
 
@@ -369,7 +408,7 @@ function enlazar() {
   on('#nuevo', () => hojaPago()); on('#excel', () => entregar(new File([csv()], 'pagos-apartamento.csv', { type: 'text/csv' })));
   on('#meta', e => $('#oa').textContent = e.target.value, 'oninput'); on('#meta', e => { ui.extra = null; config({ metaAnios: +e.target.value }); }, 'onchange'); on('#ces', e => { ui.extra = null; config({ usaCesantias: e.target.checked }); }, 'onchange');
   on('#extra', e => $('#oe').textContent = pesos(+e.target.value), 'oninput'); on('#extra', e => { ui.extra = +e.target.value; pintar(); }, 'onchange'); on('#volver', () => { ui.extra = null; pintar(); });
-  if ($('#graf')) lineas($('#graf'), ui.series, ui.etiqueta);
+  if ($('#graf')) lineas($('#graf'), ui.series, ui.etiqueta); if ($('#ginf')) grafInflacion($('#ginf'), ui.inflacion);
   $$('[data-plan]', v).forEach(b => b.onclick = () => { ui.plan = b.dataset.plan; pintar(); }); $$('[data-infl]', v).forEach(b => b.onclick = () => { ui.infl = b.dataset.infl; pintar(); });
   on('#plazo', e => $('#op').textContent = duracion(+e.target.value), 'oninput'); on('#plazo', e => { ui.plazo = +e.target.value; pintar(); }, 'onchange');
   on('#gp', () => { const ea = Math.max(1, Math.min(40, parseFloat($('#eap').value.replace(',', '.')) || 12.1)); config({ pesos: { ea, costo: aNum($('#costo').value) } }); avisar('Comparativo actualizado'); }); on('#buscar', e => { ui.buscar = e.target.value; pintar(); }, 'oninput');
@@ -443,7 +482,7 @@ function bienvenida() {
   try { S = D.unir(D.vacio(), await A.leer('datos')); local = { ...local, ...await A.leer('local') }; nube = await leerNube(); } catch (e) { console.error(e); avisar('No pude abrir los datos guardados.'); }
   if (PC) local.carpeta = await PC.carpeta();
   $('#guardar').onclick = e => ocupado(e.currentTarget, guardar); $('#actualizar').onclick = e => ocupado(e.currentTarget, actualizar);
-  matchMedia('(prefers-color-scheme:dark)').addEventListener('change', pintar); let w = innerWidth; addEventListener('resize', () => { if (innerWidth !== w) { w = innerWidth; if ($('#graf')) lineas($('#graf'), ui.series, ui.etiqueta); } });
+  matchMedia('(prefers-color-scheme:dark)').addEventListener('change', pintar); let w = innerWidth; addEventListener('resize', () => { if (innerWidth !== w) { w = innerWidth; if ($('#graf')) lineas($('#graf'), ui.series, ui.etiqueta); if ($('#ginf')) grafInflacion($('#ginf'), ui.inflacion); } });
   addEventListener('beforeunload', () => persistir()); marcar(); pintar(); navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator && !PC) navigator.serviceWorker.register('sw.js').catch(() => {});
   PC?.abrioBien?.(); buscarParche().catch(() => {}); setInterval(() => buscarParche().catch(() => {}), 6 * 36e5);
