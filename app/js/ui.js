@@ -28,7 +28,7 @@ const persistir = () => A.poner('datos', S);
 const guardarLocal = () => A.poner('local', local);
 function cambio() { sucio = true; persistir().catch(() => avisar('No se pudo guardar en este equipo. Revisa el espacio libre.')); marcar(); pintar(); }
 function marcar(t) {
-  $('#estado').textContent = t || (sucio ? 'Cambios sin guardar' : local.guardado ? `Guardado ${new Date(local.guardado).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : 'Lista para empezar');
+  $('#estado').textContent = t || (sucio ? 'Cambios sin guardar' : local.guardado ? `Guardado ${new Date(local.guardado).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : S.credito.saldoUVR ? 'Aún sin guardar' : 'Sin datos todavía');
 }
 let relojAviso;
 function avisar(t) { const a = $('#aviso'); a.textContent = t; a.classList.add('ver'); clearTimeout(relojAviso); relojAviso = setTimeout(() => a.classList.remove('ver'), 4200); }
@@ -237,7 +237,10 @@ const VISTAS = {
   inicio: ['Inicio', '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>'], pagos: ['Pagos', '<path d="M3 5h18v14H3zM3 10h18M9 10v9M15 10v9"/>'], plan: ['Plan', '<path d="M3 20h18M4 5l6 6 4-3 6 8"/>'],
   diccionario: ['Diccionario', '<path d="M5 3h14v18H7a2 2 0 0 1-2-2zM5 18h14M9 7h6"/>'], opciones: ['Opciones', '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'] };
 const botonCargar = t => `<label class="btn primario">${t}<input type="file" class="cargar" accept="application/pdf,image/*" multiple hidden></label>`;
-const sinDatos = () => `<div class="carta vacio"><h2>Carga tus documentos del FNA</h2><p>Con el extracto y el reporte de estado de cuenta en PDF lleno los pagos, el saldo y tu plan.</p><p style="margin-top:16px">${botonCargar('Elegir PDF')}</p></div>`;
+const enSafari = !PC && navigator.standalone === false; // solo iOS define este valor
+const sinDatos = () => `<div class="carta vacio"><h2>Este ${PC ? 'equipo' : 'iPhone'} todavía no tiene tus datos</h2><p>Con ellos aparecen los pagos, el plan y la comparación entre UVR y pesos. Elige una forma de traerlos:</p>
+  <div class="fila" style="justify-content:center;margin-top:16px">${nube ? '<button class="btn primario" data-traer>Traer mis datos</button>' : '<button class="btn primario" data-conectar>Ya la uso en otro equipo</button>'}<label class="btn">Cargar copia<input type="file" class="copia" accept="application/json,.json" hidden></label>${botonCargar('Elegir PDF del FNA').replace(' primario', '')}</div>
+  ${enSafari ? '<p class="nota" style="margin-top:16px">Estás en Safari. La app que abres desde el ícono guarda sus datos aparte: si ya los cargaste allá, ábrela desde el ícono. Si no tienes el ícono, toca Compartir → Agregar a inicio y carga los datos allá.</p>' : ''}</div>`;
 
 function tarjetaTasa(v) {
   const h = hoy(), f = `${+h.slice(0, 4) + 1}${h.slice(4) === '-02-29' ? '-02-28' : h.slice(4)}`, inf = M.uvr(f, S.uvr, S.config.inf).valor / v.uvrHoy - 1, mes = M.tasaMensual(v.ea), d = (t, x) => `<div class="dato"><small>${t}</small><b class="num">${x}</b></div>`;
@@ -365,8 +368,9 @@ const P = {
     return `<h1>Pagos y facturas</h1>${seg}${acc}${h}`;
   },
   plan() {
-    const v = D.vigente(S, hoy()); if (!v) return `<h1>Plan para terminar antes</h1>${sinDatos()}`;
+    const v = D.vigente(S, hoy());
     const pest = `<div class="seg" style="margin-bottom:14px">${[['antes', 'Terminar antes'], ['pesos', 'UVR o pesos']].map(([k, t]) => `<button data-plan="${k}" aria-pressed="${ui.plan === k}">${t}</button>`).join('')}</div>`;
+    if (!v) return `${pest}<h1>${ui.plan === 'pesos' ? '¿Sigo en UVR o paso a pesos?' : 'Plan para terminar antes'}</h1>${sinDatos()}`;
     if (ui.plan === 'pesos') return pest + uvrOPesos(v);
     const c = S.config, meses = c.metaAnios * 12, anual = c.usaCesantias ? c.cesantias || c.ingresos : 0, b = { ...v, anual, mesAnual: c.mesAnual };
     const nec = Math.ceil(M.extraParaPlazo(b, meses) / 1000) * 1000, normal = v.cuota * v.uvrHoy + v.seguros.vida + v.seguros.incendio + v.seguros.desempleo;
@@ -382,6 +386,7 @@ const P = {
       <p>Terminarías en <b>${D.mesLargo(sp.fin)}</b> y ahorrarías <b>${pesos(s0.interesesHoy - sp.interesesHoy)}</b> en intereses, en pesos de hoy.</p></section>
     <section class="carta"><h2>Recomendación: abona para reducir plazo</h2><p>${hay ? `Con el mismo abono, reducir plazo ahorra ${pesos(sc.interesesHoy - sp.interesesHoy)} más en intereses y termina ${duracion(Math.max(0, sc.meses - sp.meses))} antes que reducir cuota.` : 'Con cualquier abono, reducir plazo ahorra más intereses que reducir cuota.'} Las dos opciones bajan el capital. Reducir cuota solo conviene si necesitas pagar menos cada mes.</p><p>En tu extracto usa el código de barras <b>"Abono Extra Para Reducir Plazo"</b> (empieza por 02). Si pagas de más con "Pago Normal", el dinero puede quedar como cuotas anticipadas y casi no ahorra intereses.</p>
       <div class="tabla" style="margin:14px 0"><table><thead><tr><th>Opción</th><th>Terminas</th><th>Tiempo</th><th>Intereses*</th><th>Ahorro*</th><th>Cuota* en 5 años</th></tr></thead><tbody>${fila('Sin abonos', s0)}${hay ? fila('Reducir cuota', sc) + fila('Reducir plazo', sp) : ''}</tbody></table></div><p class="nota">*En pesos de hoy, sin seguros.</p></section>
+    <section class="carta"><h2>¿UVR o pesos?</h2><p>Mira hasta qué plazo te conviene quedarte en UVR y cuánto ahorrarías con cada opción.</p><button class="btn" data-ver-pesos>Comparar UVR y pesos</button></section>
     <section class="carta"><h2>Cómo baja tu deuda, en pesos de hoy</h2><div class="linea" id="graf"></div></section>
     <section class="carta"><h2>Tus próximas 12 cuotas con este plan</h2><div class="tabla"><table><thead><tr><th>Mes</th><th>UVR</th><th>Cuota</th><th>Intereses</th><th>Capital</th><th>Seguros</th><th>Abono extra</th><th>Total</th><th>Saldo</th></tr></thead><tbody>${sp.filas.slice(0, 12).map(f => `<tr><td>${cap(D.mesLargo(f.periodo))}</td><td>${dec(f.uvr, 4)}</td><td>${pesos(f.cuota)}</td><td>${pesos(f.interes)}</td><td>${pesos(f.capital)}</td><td>${pesos(f.seguros)}</td><td>${f.extra ? pesos(f.extra) : '–'}</td><td>${pesos(f.cuota + f.seguros + f.extra)}</td><td>${pesos(f.saldo)}</td></tr>`).join('')}</tbody></table></div><p class="nota">Desde ${fecha(Object.keys(S.uvr).sort().at(-1))} la UVR se estima con una inflación de ${Object.entries(c.inf.anios).filter(([a]) => a > hoy().slice(0, 4) || a === hoy().slice(0, 4)).map(([a, x]) => `${dec(x)} % en ${a}`).join(', ')} y ${dec(c.inf.largoPlazo)} % después. Puedes cambiarla en Opciones.</p></section></div>`;
   },
@@ -424,6 +429,8 @@ function enlazar() {
   $$('[data-seg]', v).forEach(b => b.onclick = () => { ui.pagos = b.dataset.seg; pintar(); }); $$('[data-ir]', v).forEach(b => b.onclick = () => { ui.mes = b.dataset.ir; vista = 'inicio'; pintar(); });
   $$('[data-fac]', v).forEach(b => b.onclick = () => abrirFactura(b.dataset.fac).catch(e => avisar(e.message))); $$('[data-editar]', v).forEach(b => b.onclick = () => hojaPago(b.dataset.editar));
   $$('[data-op]', v).forEach(b => b.onclick = () => { local[b.dataset.op] = b.dataset.v; guardarLocal(); pintar(); });
+  on('[data-conectar]', hojaConectar); on('[data-traer]', e => ocupado(e.currentTarget, actualizar)); on('.copia', e => importar(e.target.files[0]), 'onchange');
+  on('[data-ver-pesos]', () => { ui.plan = 'pesos'; pintar(); scrollTo(0, 0); });
   on('#nuevo', () => hojaPago()); on('#excel', () => entregar(new File([csv()], 'pagos-apartamento.csv', { type: 'text/csv' })));
   on('#meta', e => $('#oa').textContent = e.target.value, 'oninput'); on('#meta', e => { ui.extra = null; config({ metaAnios: +e.target.value }); }, 'onchange'); on('#ces', e => { ui.extra = null; config({ usaCesantias: e.target.checked }); }, 'onchange');
   on('#extra', e => $('#oe').textContent = pesos(+e.target.value), 'oninput'); on('#extra', e => { ui.extra = +e.target.value; pintar(); }, 'onchange'); on('#volver', () => { ui.extra = null; pintar(); });
