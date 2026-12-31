@@ -94,6 +94,22 @@ async function buscarParche(avisa) {
   if (avisa) avisar(parche ? 'Hay una versión nueva' : 'Ya tienes la última versión');
 }
 
+// ---------- versión nueva en el iPhone ----------
+let hayNueva = false, revisado = 0;
+async function recargar() { await persistir(); location.reload(); }
+async function vigilarVersion() {
+  if (PC || !('serviceWorker' in navigator)) return;
+  const sw = navigator.serviceWorker, yaTenia = !!sw.controller, reg = await sw.register('sw.js', { updateViaCache: 'none' });
+  sw.addEventListener('controllerchange', () => {
+    if (!yaTenia) return; hayNueva = true; const p = $('#parche'); p.innerHTML = '<span>Hay una versión nueva lista.</span><button class="btn primario" id="ap">Aplicar ahora</button>'; p.hidden = false; $('#ap').onclick = recargar;
+  });
+  // El iPhone deja la app abierta en segundo plano: se revisa cada vez que vuelve a la pantalla.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return; if (hayNueva && !$('#hoja').open) return recargar();
+    if (Date.now() - revisado > 6e4) { revisado = Date.now(); reg.update().catch(() => {}); }
+  });
+}
+
 // ---------- hoja modal ----------
 function hoja(html, alListo) {
   const d = $('#hoja'); d.innerHTML = html; if (!d.open) d.showModal(); d.scrollTop = 0;
@@ -380,7 +396,7 @@ const P = {
     <section class="carta c6"><h2>Carpeta de facturas</h2>${PC ? `<p style="overflow-wrap:anywhere">${local.carpeta ? esc(local.carpeta) : 'Te la pediré una sola vez, al guardar la primera factura.'}</p><div class="fila">${local.carpeta ? '<button class="btn" id="abrirc">Abrir carpeta</button>' : ''}<button class="btn" id="carpeta">${local.carpeta ? 'Cambiar' : 'Elegir carpeta'}</button></div>` : '<p>El iPhone no deja que una app web escriba sola en una carpeta. Aquí las facturas quedan dentro de la app, ordenadas por año y mes, y la app de Windows las guarda en tu carpeta.</p>'}</section>
     <section class="carta c6"><h2>Mis datos</h2>${campoPesos('precio', 'Precio del apartamento', c.precio, 'Ej.: 200.000.000')}${campoPesos('inicial', 'Cuota inicial', c.inicial, 'Ej.: 20.000.000')}${campoPesos('ingresos', 'Salario mensual', c.ingresos, 'Ej.: 3.000.000')}${campoPesos('cesantias', 'Abono anual con cesantías (si lo dejas vacío, uso un salario)', c.cesantias)}<button class="btn primario" id="gd">Aplicar</button></section>
     <section class="carta c6"><h2>Inflación esperada</h2><p class="nota">Sirve para estimar la UVR futura. Los valores iniciales vienen de la encuesta de expectativas del Banco de la República de diciembre de 2026; el de largo plazo es un supuesto.</p>${Object.entries(c.inf.anios).map(([a, x]) => campo('i' + a, `${a} (%)`, String(x).replace('.', ','), 'inputmode="decimal"')).join('')}${campo('ilp', 'Después (%)', String(c.inf.largoPlazo).replace('.', ','), 'inputmode="decimal"')}<button class="btn primario" id="gi">Aplicar</button></section>
-    <section class="carta"><h2>Copia de seguridad</h2><div class="fila"><button class="btn" id="exportar">Descargar copia</button><label class="btn">Cargar copia<input type="file" id="importar" accept="application/json,.json" hidden></label><button class="btn" id="borrarTodo">Borrar de este equipo</button></div><p class="nota">Versión ${VERSION}</p>${PC?.buscarParche ? '<button class="btn" id="bparche">Buscar actualizaciones</button><p class="nota">La app busca versiones nuevas al abrir y descarga solo lo que cambió.</p>' : ''}</section></div>`;
+    <section class="carta"><h2>Copia de seguridad</h2><div class="fila"><button class="btn" id="exportar">Descargar copia</button><label class="btn">Cargar copia<input type="file" id="importar" accept="application/json,.json" hidden></label><button class="btn" id="borrarTodo">Borrar de este equipo</button></div><p class="nota">Versión ${VERSION}</p>${!PC ? '<p class="nota">La app se actualiza sola cuando la abres con internet. No hay que volver a instalarla.</p>' : ''}${PC?.buscarParche ? '<button class="btn" id="bparche">Buscar actualizaciones</button><p class="nota">La app busca versiones nuevas al abrir y descarga solo lo que cambió.</p>' : ''}</section></div>`;
   },
 };
 
@@ -484,7 +500,7 @@ function bienvenida() {
   $('#guardar').onclick = e => ocupado(e.currentTarget, guardar); $('#actualizar').onclick = e => ocupado(e.currentTarget, actualizar);
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change', pintar); let w = innerWidth; addEventListener('resize', () => { if (innerWidth !== w) { w = innerWidth; if ($('#graf')) lineas($('#graf'), ui.series, ui.etiqueta); if ($('#ginf')) grafInflacion($('#ginf'), ui.inflacion); } });
   addEventListener('beforeunload', () => persistir()); marcar(); pintar(); navigator.storage?.persist?.().catch(() => {});
-  if ('serviceWorker' in navigator && !PC) navigator.serviceWorker.register('sw.js').catch(() => {});
+  vigilarVersion().catch(() => {});
   PC?.abrioBien?.(); buscarParche().catch(() => {}); setInterval(() => buscarParche().catch(() => {}), 6 * 36e5);
   if (!local.inicio) bienvenida(); traerUVR().then(ok => ok && (persistir(), !$('#hoja').open && pintar())).catch(() => {});
 })();
