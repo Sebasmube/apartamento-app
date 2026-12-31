@@ -17,3 +17,9 @@ jobs:
         with: { path: app }
       - id: p
         uses: actions/deploy-pages@v4
+      - name: Comprobar lo publicado
+        run: |
+          u='${{ steps.p.outputs.page_url }}'; quiero=$(grep -o "apto-[0-9.]*" app/sw.js | head -1)
+          for i in $(seq 1 12); do hay=$(curl -fsS "${u}sw.js?$RANDOM" | grep -o "apto-[0-9.]*" | head -1); [ "$hay" = "$quiero" ] && break; sleep 10; done
+          echo "publicada: $hay"; [ "$hay" = "$quiero" ]
+          node -e "for (const f of Object.keys(require('./app/version.json').archivos)) console.log(f)" | while read f; do curl -fsS -o /dev/null "$u$f?$RANDOM" || { echo "falta $f"; exit 1; }; done

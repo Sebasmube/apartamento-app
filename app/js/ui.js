@@ -95,14 +95,17 @@ async function buscarParche(avisa) {
 }
 
 // ---------- versión nueva en el iPhone ----------
-let hayNueva = false, revisado = 0;
+let hayNueva = false, revisado = 0, tocado = false;
+for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { tocado = true; }, { capture: true });
 async function recargar() { await persistir(); location.reload(); }
 async function vigilarVersion() {
   if (PC || !('serviceWorker' in navigator)) return;
   const sw = navigator.serviceWorker, yaTenia = !!sw.controller, reg = await sw.register('sw.js', { updateViaCache: 'none' });
   sw.addEventListener('controllerchange', () => {
-    if (!yaTenia) return; hayNueva = true; const p = $('#parche'); p.innerHTML = '<span>Hay una versión nueva lista.</span><button class="btn primario" id="ap">Aplicar ahora</button>'; p.hidden = false; $('#ap').onclick = recargar;
+    if (!yaTenia) return; hayNueva = true; if (!tocado) return recargar(); // recién abierta: pasa sola a la versión nueva
+    const p = $('#parche'); p.innerHTML = '<span>Hay una versión nueva lista.</span><button class="btn primario" id="ap">Aplicar ahora</button>'; p.hidden = false; $('#ap').onclick = recargar;
   });
+  sw.ready.then(r => r.active?.postMessage('completar')); reg.update().catch(() => {});
   // El iPhone deja la app abierta en segundo plano: se revisa cada vez que vuelve a la pantalla.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return; if (hayNueva && !$('#hoja').open) return recargar();
